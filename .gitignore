@@ -13,3 +13,6 @@ feedback.jsonl
 .claude/
 # helyi hangfelvételek
 /*.wav
+# BanQuiz: go build ./banquiz кладёт бинарник в папку banquiz
+/banquiz/banquiz
+/banquiz-server

@@ -1,0 +1,259 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"testing/fstest"
+)
+
+// fakeDB записывает вызовы и отвечает заготовками.
+type fakeDB struct {
+	mu    sync.Mutex
+	calls []call
+	reply func(fn string, args map[string]any) (json.RawMessage, error)
+}
+
+type call struct {
+	fn   string
+	args map[string]any
+}
+
+func (f *fakeDB) rpc(_ context.Context, fn string, args any) (json.RawMessage, error) {
+	// как настоящий клиент: аргументы уходят JSON-ом
+	b, _ := json.Marshal(args)
+	var m map[string]any
+	json.Unmarshal(b, &m)
+	f.mu.Lock()
+	f.calls = append(f.calls, call{fn, m})
+	f.mu.Unlock()
+	return f.reply(fn, m)
+}
+
+func (f *fakeDB) last(t *testing.T) call {
+	t.Helper()
+	if len(f.calls) == 0 {
+		t.Fatal("база не вызывалась")
+	}
+	return f.calls[len(f.calls)-1]
+}
+
+func newTestApp(reply func(string, map[string]any) (json.RawMessage, error)) (*app, *fakeDB) {
+	db := &fakeDB{reply: reply}
+	web := fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>banquiz</title>")}}
+	return &app{db: db, static: http.FileServer(http.FS(web))}, db
+}
+
+func do(t *testing.T, h http.Handler, method, path, device, body string) (int, map[string]any) {
+	t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	if device != "" {
+		req.Header.Set("X-Device-Id", device)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	var out map[string]any
+	json.Unmarshal(rec.Body.Bytes(), &out)
+	return rec.Code, out
+}
+
+const dev = "0b9d7c1e-5a4f-4e43-9c55-2f1f0f6b8a11"
+
+func TestLogin(t *testing.T) {
+	a, db := newTestApp(func(fn string, args map[string]any) (json.RawMessage, error) {
+		return json.RawMessage(`[{"user_id":"u1","user_privileges":[{"id":1,"code":"play"},{"id":2,"code":"manage_content"}],"balance":0}]`), nil
+	})
+	h := a.routes()
+
+	code, out := do(t, h, "POST", "/api/login", "", `{"device_id":"`+dev+`"}`)
+	if code != 200 || out["user_id"] != "u1" || len(out["user_privileges"].([]any)) != 2 {
+		t.Fatalf("login: %d %v", code, out)
+	}
+	if c := db.last(t); c.fn != "user_auto_login" || c.args["device_id"] != dev {
+		t.Fatalf("вызов: %+v", c)
+	}
+
+	for _, body := range []string{`{}`, `{"device_id":"короткий"}`, `{"device_id":"a b c d e f g h"}`, `не json`} {
+		if code, _ := do(t, h, "POST", "/api/login", "", body); code != 400 {
+			t.Errorf("%s: ждали 400, получили %d", body, code)
+		}
+	}
+}
+
+func TestEditorNeedsDevice(t *testing.T) {
+	a, db := newTestApp(func(string, map[string]any) (json.RawMessage, error) { return json.RawMessage(`[]`), nil })
+	h := a.routes()
+	for _, rq := range [][2]string{{"GET", "/api/editor"}, {"POST", "/api/editor/topics"}, {"DELETE", "/api/editor/topics/1"},
+		{"POST", "/api/editor/questions"}, {"DELETE", "/api/editor/questions/1"}} {
+		if code, _ := do(t, h, rq[0], rq[1], "", `{}`); code != 401 {
+			t.Errorf("%s %s без устройства: %d", rq[0], rq[1], code)
+		}
+	}
+	if len(db.calls) != 0 {
+		t.Fatalf("без устройства база не должна вызываться: %+v", db.calls)
+	}
+}
+
+func TestEditorLoad(t *testing.T) {
+	a, db := newTestApp(func(fn string, args map[string]any) (json.RawMessage, error) {
+		switch fn {
+		case "editor_list_difficulties":
+			return json.RawMessage(`[{"id":1,"name":"Легкий","sort_order":10}]`), nil
+		case "editor_list_topics":
+			return json.RawMessage(`[{"id":5,"name":"HR","description":null,"question_count":1}]`), nil
+		}
+		return json.RawMessage(`[{"id":9,"kind":"choice","topic_ids":[5]}]`), nil
+	})
+	code, out := do(t, a.routes(), "GET", "/api/editor", dev, "")
+	if code != 200 || len(out["difficulties"].([]any)) != 1 || len(out["topics"].([]any)) != 1 || len(out["questions"].([]any)) != 1 {
+		t.Fatalf("%d %v", code, out)
+	}
+	for _, c := range db.calls {
+		if c.args["device_id"] != dev {
+			t.Fatalf("%s без device_id: %v", c.fn, c.args)
+		}
+	}
+}
+
+func TestSaveQuestionMapsFields(t *testing.T) {
+	a, db := newTestApp(func(fn string, args map[string]any) (json.RawMessage, error) {
+		return json.RawMessage(`[{"id":3,"kind":"number"}]`), nil
+	})
+	// device_id в теле игнорируется: устройство берётся только из заголовка
+	body := `{"device_id":"чужое-устройство","kind":"number","text":"Сколько?","difficulty_id":2,
+	          "topic_ids":[4,7],"answer":21.5,"min_value":0,"max_value":100,"is_active":false}`
+	code, out := do(t, a.routes(), "POST", "/api/editor/questions", dev, body)
+	if code != 200 || out["id"].(float64) != 3 {
+		t.Fatalf("%d %v", code, out)
+	}
+	c := db.last(t)
+	want := map[string]any{"device_id": dev, "kind": "number", "question_text": "Сколько?", "difficulty_id": 2.0,
+		"answer": 21.5, "min_value": 0.0, "max_value": 100.0, "is_active": false, "question_id": nil}
+	for k, v := range want {
+		if c.args[k] != v {
+			t.Errorf("%s = %v, ждали %v", k, c.args[k], v)
+		}
+	}
+	if ids := c.args["topic_ids"].([]any); len(ids) != 2 || ids[1] != 7.0 {
+		t.Errorf("topic_ids = %v", c.args["topic_ids"])
+	}
+
+	// без тем уходит пустой массив, а не null
+	do(t, a.routes(), "POST", "/api/editor/questions", dev, `{"kind":"choice","text":"x"}`)
+	if ids, ok := db.last(t).args["topic_ids"].([]any); !ok || len(ids) != 0 {
+		t.Errorf("topic_ids без тем = %v", db.last(t).args["topic_ids"])
+	}
+}
+
+func TestTopicAndDelete(t *testing.T) {
+	a, db := newTestApp(func(fn string, args map[string]any) (json.RawMessage, error) {
+		if fn == "editor_save_topic" {
+			return json.RawMessage(`[{"id":4,"name":"HR","description":null,"question_count":0}]`), nil
+		}
+		return json.RawMessage(`4`), nil
+	})
+	h := a.routes()
+	code, out := do(t, h, "POST", "/api/editor/topics", dev, `{"id":4,"name":"HR","description":"кадры"}`)
+	if code != 200 || out["name"] != "HR" {
+		t.Fatalf("%d %v", code, out)
+	}
+	if c := db.last(t); c.args["topic_id"] != 4.0 || c.args["topic_name"] != "HR" || c.args["topic_description"] != "кадры" {
+		t.Errorf("save_topic: %v", c.args)
+	}
+	code, _ = do(t, h, "DELETE", "/api/editor/questions/12", dev, "")
+	if c := db.last(t); code != 200 || c.fn != "editor_delete_question" || c.args["question_id"] != 12.0 {
+		t.Errorf("delete: %d %+v", code, c)
+	}
+	if code, _ := do(t, h, "DELETE", "/api/editor/topics/abc", dev, ""); code != 400 {
+		t.Errorf("delete abc: %d", code)
+	}
+}
+
+func TestDBErrors(t *testing.T) {
+	cases := []struct {
+		code   string
+		status int
+		msg    string
+	}{
+		{"22023", 400, "Введите текст вопроса"},
+		{"42501", 403, "Нет права на это действие"},
+		{"P0002", 404, "Вопрос не найден"},
+		{"23505", 409, "Тема «HR» уже есть"},
+		{"23503", 409, "На этот вопрос уже отвечали"},
+		{"XX000", 502, "Ошибка базы данных, попробуйте ещё раз"},
+	}
+	for _, c := range cases {
+		a, _ := newTestApp(func(string, map[string]any) (json.RawMessage, error) {
+			return nil, &dbError{Code: c.code, Message: c.msg, Status: 400}
+		})
+		status, out := do(t, a.routes(), "POST", "/api/editor/questions", dev, `{}`)
+		if status != c.status || out["error"] != c.msg {
+			t.Errorf("%s: %d %v, ждали %d %q", c.code, status, out, c.status, c.msg)
+		}
+	}
+}
+
+func TestStaticAndUnknownAPI(t *testing.T) {
+	a, _ := newTestApp(nil)
+	h := a.routes()
+	req := httptest.NewRequest("GET", "/", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "banquiz") || rec.Header().Get("Cache-Control") != "no-cache" {
+		t.Fatalf("/: %d %q %q", rec.Code, rec.Body.String(), rec.Header().Get("Cache-Control"))
+	}
+	if code, _ := do(t, h, "GET", "/api/nothing", dev, ""); code != 404 {
+		t.Errorf("/api/nothing: %d", code)
+	}
+}
+
+func TestSupabaseClient(t *testing.T) {
+	var got *http.Request
+	var gotBody string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r
+		b, _ := io.ReadAll(r.Body)
+		gotBody = string(b)
+		if strings.HasSuffix(r.URL.Path, "/rpc/fail") {
+			w.WriteHeader(500)
+			w.Write([]byte(`{"code":"P0002","message":"Вопрос не найден","details":null,"hint":null}`))
+			return
+		}
+		w.Write([]byte(`[{"ok":true}]`))
+	}))
+	defer srv.Close()
+
+	// старый ключ (JWT): и apikey, и Authorization
+	s, _ := newSupabase(srv.URL+"/", "eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.sig")
+	data, err := s.rpc(context.Background(), "user_auto_login", map[string]any{"device_id": dev})
+	if err != nil || string(data) != `[{"ok":true}]` {
+		t.Fatalf("%s %v", data, err)
+	}
+	if got.URL.Path != "/rest/v1/rpc/user_auto_login" || got.Header.Get("Content-Profile") != "banquiz" ||
+		got.Header.Get("apikey") == "" || !strings.HasPrefix(got.Header.Get("Authorization"), "Bearer eyJ") ||
+		!strings.Contains(gotBody, dev) {
+		t.Fatalf("запрос: %s %v %s", got.URL.Path, got.Header, gotBody)
+	}
+
+	// новый секретный ключ: только apikey
+	s, _ = newSupabase(srv.URL+"/rest/v1", "sb_secret_abc")
+	s.rpc(context.Background(), "x", nil)
+	if got.URL.Path != "/rest/v1/rpc/x" || got.Header.Get("Authorization") != "" || got.Header.Get("apikey") != "sb_secret_abc" {
+		t.Fatalf("секретный ключ: %s %v", got.URL.Path, got.Header)
+	}
+
+	_, err = s.rpc(context.Background(), "fail", nil)
+	de, ok := err.(*dbError)
+	if !ok || de.Code != "P0002" || de.Message != "Вопрос не найден" {
+		t.Fatalf("ошибка: %#v", err)
+	}
+
+	if _, err := newSupabase("", "k"); err == nil {
+		t.Fatal("без адреса должна быть ошибка")
+	}
+}
