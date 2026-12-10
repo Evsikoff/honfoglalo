@@ -1,0 +1,178 @@
+// Главная страница. При заходе входит по ID устройства (сервер вызывает
+// banquiz.user_auto_login), потом показывает меню, если привилегий больше одной,
+// а если одна — сразу её раздел.
+
+import { h, fill } from './dom.js';
+import { mountEditor } from './editor.js';
+
+// ------------------------------------------------------------------ устройство и API
+
+const DEVICE_KEY = 'banquiz.device_id';
+let memoryDeviceId = null;
+
+// ID устройства: случайный UUID, создаётся при первом заходе и хранится в браузере.
+// Он же — ключ входа, поэтому должен быть непредсказуемым.
+export function deviceId() {
+  try {
+    let id = localStorage.getItem(DEVICE_KEY);
+    if (!id) {
+      id = newUUID();
+      localStorage.setItem(DEVICE_KEY, id);
+    }
+    return id;
+  } catch {
+    // браузер не даёт хранить данные (например, приватный режим): живём до перезагрузки
+    memoryDeviceId ||= newUUID();
+    return memoryDeviceId;
+  }
+}
+
+function newUUID() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const x = [...b].map((v) => v.toString(16).padStart(2, '0')).join('');
+  return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20)}`;
+}
+
+export async function api(method, path, body) {
+  let res;
+  try {
+    res = await fetch(path, {
+      method,
+      headers: { 'Content-Type': 'application/json', 'X-Device-Id': deviceId() },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new Error('Нет связи с сервером. Проверьте интернет и попробуйте ещё раз');
+  }
+  let data = null;
+  try {
+    data = await res.json();
+  } catch {
+    // пустой или не JSON-ответ
+  }
+  if (!res.ok) {
+    const err = new Error((data && data.error) || `Ошибка сервера (${res.status})`);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+// ------------------------------------------------------------------ разделы
+
+// Порядок здесь — порядок кнопок в меню
+const SECTIONS = [
+  { code: 'play', label: 'ИГРАТЬ', hash: '#/play', title: 'Игра', render: renderPlay },
+  { code: 'manage_content', label: 'РЕДАКТИРОВАТЬ ВОПРОСЫ', hash: '#/editor', title: 'Редактор вопросов', render: renderEditor },
+];
+
+const view = document.getElementById('view');
+const menuLink = document.getElementById('menu-link');
+const balanceBox = document.getElementById('balance-box');
+const balanceEl = document.getElementById('balance');
+
+let user = null;
+let current = null; // открытый раздел: {canLeave(), isDirty()}
+let currentHash = null;
+
+boot();
+
+async function boot() {
+  fill(view, h('div', { class: 'loading' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), 'Входим…'));
+  try {
+    user = await api('POST', '/api/login', { device_id: deviceId() });
+  } catch (e) {
+    fill(view,
+      h('section', { class: 'panel narrow center' },
+        h('h1', {}, 'Не удалось войти'),
+        h('p', { class: 'muted' }, e.message),
+        h('button', { class: 'btn primary', onclick: boot }, 'Повторить')));
+    return;
+  }
+  balanceEl.textContent = Number(user.balance || 0).toLocaleString('ru-RU');
+  balanceBox.hidden = false;
+  window.addEventListener('hashchange', onHashChange);
+  window.addEventListener('beforeunload', (e) => {
+    if (current && current.isDirty && current.isDirty()) {
+      e.preventDefault();
+      e.returnValue = '';
+    }
+  });
+  route();
+}
+
+function hasMenu() {
+  return user.user_privileges.length > 1;
+}
+
+function available() {
+  const codes = new Set(user.user_privileges.map((p) => p.code));
+  return SECTIONS.filter((s) => codes.has(s.code));
+}
+
+function onHashChange() {
+  if (current && current.canLeave && !current.canLeave()) {
+    history.replaceState(null, '', currentHash); // остаёмся, где были
+    return;
+  }
+  route();
+}
+
+function route() {
+  const hash = location.hash || '#/';
+  const sections = available();
+  const section = sections.find((s) => s.hash === hash);
+  if (section) {
+    show(hash, section.title, section.render);
+    return;
+  }
+  if (hash !== '#/') {
+    location.replace('#/'); // нет такого раздела или нет права на него
+    return;
+  }
+  if (hasMenu() && sections.length > 0) {
+    show('#/', 'Меню', renderMenu);
+  } else if (sections.length === 1) {
+    location.replace(sections[0].hash);
+  } else {
+    show('#/', 'Нет доступа', renderNoAccess);
+  }
+}
+
+function show(hash, title, render) {
+  currentHash = hash;
+  current = render(view) || null;
+  menuLink.hidden = !(hasMenu() && hash !== '#/');
+  document.title = `${title} — BanQuiz`;
+  window.scrollTo(0, 0);
+}
+
+function renderMenu(root) {
+  fill(root,
+    h('section', { class: 'menu' },
+      h('h1', {}, 'Что будем делать?'),
+      h('nav', { class: 'menu-buttons' },
+        available().map((s) => h('a', { class: 'btn big', href: s.hash }, s.label)))));
+}
+
+function renderPlay(root) {
+  fill(root,
+    h('section', { class: 'panel narrow center' },
+      h('h1', {}, 'Игра'),
+      h('p', { class: 'muted' }, 'Здесь скоро появится сама игра: карта, вопросы и соперники.'),
+      hasMenu() ? h('a', { class: 'btn', href: '#/' }, 'В меню') : null));
+}
+
+function renderEditor(root) {
+  return mountEditor(root, { api });
+}
+
+function renderNoAccess(root) {
+  fill(root,
+    h('section', { class: 'panel narrow center' },
+      h('h1', {}, 'Нет доступа'),
+      h('p', { class: 'muted' }, 'У вашей учётной записи пока нет прав. Обратитесь к администратору.')));
+}
