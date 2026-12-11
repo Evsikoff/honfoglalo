@@ -27,6 +27,7 @@ type app struct {
 //
 //	POST   /api/login                  {device_id}  → {user_id, user_privileges, balance}
 //	GET    /api/editor                              → {difficulties, topics, questions}
+//	GET    /api/editor/game-plan                    → сколько вопросов каждого типа в партии
 //	POST   /api/editor/topics          тема          → сохранённая тема
 //	DELETE /api/editor/topics/{id}
 //	POST   /api/editor/questions       вопрос        → сохранённый вопрос
@@ -34,11 +35,12 @@ type app struct {
 //	POST   /api/editor/generate-wrong-answers        → три неверных ответа от ИИ
 //
 // Запросы редактора несут ID устройства в заголовке X-Device-Id; право на редактирование
-// проверяет сама база (функции editor_* в sql/005_editor.sql).
+// проверяет сама база (функции editor_* в sql/005_editor.sql и sql/006_editor_stats.sql).
 func (a *app) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/login", a.login)
 	mux.HandleFunc("GET /api/editor", a.editorLoad)
+	mux.HandleFunc("GET /api/editor/game-plan", a.gamePlan)
 	mux.HandleFunc("POST /api/editor/topics", a.saveTopic)
 	mux.HandleFunc("DELETE /api/editor/topics/{id}", a.deleteTopic)
 	mux.HandleFunc("POST /api/editor/questions", a.saveQuestion)
@@ -109,6 +111,64 @@ func (a *app) editorLoad(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		out[keys[i]] = res[i]
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// Ключи config: сколько вопросов каждого типа самое большее уходит на одну партию.
+// По ним статистика редактора считает, на сколько партий хватит активных вопросов.
+var gamePlanKeys = []struct{ kind, key string }{
+	{"number", "bi.plan.quantity.numbers.question.game"},
+	{"choice", "bi.plan.quantity.options.question.game"},
+}
+
+// planValue — одна настройка партии. PerGame пустое, если записи в config нет или в ней не
+// целое неотрицательное число; Value — что записано в config как есть (пустое, если записи нет).
+type planValue struct {
+	Key     string  `json:"key"`
+	Value   *string `json:"value"`
+	PerGame *int    `json:"per_game"`
+}
+
+// gamePlan отдаёт настройки партии по типам вопросов:
+// {"number": {key, value, per_game}, "choice": {...}}.
+func (a *app) gamePlan(w http.ResponseWriter, r *http.Request) {
+	dev, ok := deviceID(w, r)
+	if !ok {
+		return
+	}
+	keys := make([]string, len(gamePlanKeys))
+	for i, k := range gamePlanKeys {
+		keys[i] = k.key
+	}
+	data, err := a.db.rpc(r.Context(), "editor_get_config", map[string]any{"device_id": dev, "config_keys": keys})
+	if err != nil {
+		writeDBError(w, "editor_get_config", err)
+		return
+	}
+	var rows []struct {
+		Key   string `json:"key"`
+		Value string `json:"value"`
+	}
+	if err := json.Unmarshal(data, &rows); err != nil {
+		log.Printf("editor_get_config: неожиданный ответ базы: %.300s", data)
+		writeError(w, http.StatusBadGateway, "Неожиданный ответ базы данных")
+		return
+	}
+	values := map[string]string{}
+	for _, row := range rows {
+		values[row.Key] = row.Value
+	}
+	out := map[string]planValue{}
+	for _, k := range gamePlanKeys {
+		p := planValue{Key: k.key}
+		if v, ok := values[k.key]; ok {
+			p.Value = &v
+			if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n >= 0 {
+				p.PerGame = &n
+			}
+		}
+		out[k.kind] = p
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -308,6 +368,10 @@ func writeDBError(w http.ResponseWriter, fn string, err error) {
 			return
 		case "23505", "23503":
 			writeError(w, http.StatusConflict, de.Message)
+			return
+		case "PGRST202": // PostgREST не нашёл функцию: новый скрипт из sql/ ещё не выполнен
+			log.Printf("%s: %v", fn, err)
+			writeError(w, http.StatusBadGateway, "В базе нет функции "+fn+": выполните новые скрипты из banquiz/sql")
 			return
 		}
 	}

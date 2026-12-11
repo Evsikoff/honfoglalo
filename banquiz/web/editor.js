@@ -4,6 +4,8 @@
 // Новый вопрос сразу получает темы предыдущего — того, который последним открывали или
 // сохраняли (при первом заходе — самого нового в списке).
 // Вкладка «Темы»: добавить, переименовать, удалить.
+// Вкладка «Статистика»: настройки партии из config, на сколько партий хватит активных
+// вопросов в выделенных темах, сколько активных вопросов в каждой теме и всего.
 
 import { h, fill, plural } from './dom.js';
 
@@ -12,6 +14,8 @@ const KINDS = [
   { code: 'number', label: 'С числом', short: 'Число' },
 ];
 const AI_BUTTON_TEXT = 'Придумать неверные ответы через ИИ';
+// в статистике сначала вопросы с числом, потом с вариантами
+const STAT_KINDS = ['number', 'choice'].map((code) => KINDS.find((k) => k.code === code));
 
 export function mountEditor(root, { api }) {
   const st = {
@@ -29,18 +33,23 @@ export function mountEditor(root, { api }) {
     aiBusy: false,
     cardStatus: null, // {type: 'ok' | 'error', text}
     topicsStatus: null,
+    plan: null, // настройки партии из config: {number: {key, value, per_game}, choice: {…}}
+    planLoading: false,
+    planError: null,
+    statsOff: new Set(), // темы, которые сняли в статистике; новые темы выделены сразу
   };
 
   // ---------------------------------------------------------------- каркас
 
   const tabQ = h('button', { class: 'tab', role: 'tab', onclick: () => setTab('questions') });
   const tabT = h('button', { class: 'tab', role: 'tab', onclick: () => setTab('topics') });
+  const tabS = h('button', { class: 'tab', role: 'tab', onclick: () => setTab('stats') }, 'Статистика');
   const body = h('div', { class: 'editor-body' });
   fill(root,
     h('section', { class: 'editor' },
       h('div', { class: 'editor-head' },
         h('h1', {}, 'Редактор вопросов'),
-        h('div', { class: 'tabs', role: 'tablist' }, tabQ, tabT)),
+        h('div', { class: 'tabs', role: 'tablist' }, tabQ, tabT, tabS)),
       body));
 
   // вкладка «Вопросы» строится один раз: поле поиска не теряет фокус при обновлении списка
@@ -100,6 +109,7 @@ export function mountEditor(root, { api }) {
 
   function setTab(tab) {
     st.tab = tab;
+    if (tab === 'stats') loadPlan(); // настройки могли поменять в базе: берём свежие
     renderTabs();
     renderBody();
   }
@@ -109,6 +119,7 @@ export function mountEditor(root, { api }) {
     fill(tabT, 'Темы ', h('span', { class: 'tab-count' }, st.topics.length));
     tabQ.setAttribute('aria-selected', String(st.tab === 'questions'));
     tabT.setAttribute('aria-selected', String(st.tab === 'topics'));
+    tabS.setAttribute('aria-selected', String(st.tab === 'stats'));
   }
 
   function renderBody() {
@@ -117,8 +128,10 @@ export function mountEditor(root, { api }) {
       renderTopicFilter();
       renderItems();
       renderCard();
-    } else {
+    } else if (st.tab === 'topics') {
       fill(body, renderTopicsTab());
+    } else {
+      renderStats();
     }
   }
 
@@ -752,6 +765,210 @@ export function mountEditor(root, { api }) {
     if (st.form) st.form.topic_ids = drop(st.form.topic_ids);
     if (st.saved) st.saved.topic_ids = drop(st.saved.topic_ids);
     if (st.filter.topic === String(id)) st.filter.topic = '';
+    st.statsOff.delete(id);
+  }
+
+  // ---------------------------------------------------------------- вкладка «Статистика»
+  //
+  // Всё, кроме настроек партии, считается здесь же по списку вопросов, поэтому цифры сразу
+  // учитывают сохранённые правки. Учитываются только активные вопросы. Вопрос с несколькими
+  // темами входит в каждую из них, а в итоговые строки — один раз.
+
+  async function loadPlan() {
+    if (st.planLoading) return;
+    st.planLoading = true;
+    st.planError = null;
+    try {
+      st.plan = await api('GET', '/api/editor/game-plan');
+    } catch (e) {
+      st.planError = e.message;
+    } finally {
+      st.planLoading = false;
+    }
+    if (st.tab === 'stats') renderStats();
+  }
+
+  // перерисовать вкладку, не потеряв фокус на флажке темы
+  function renderStats() {
+    const focus = document.activeElement?.dataset?.statsFocus;
+    fill(body, statsTab());
+    if (focus) body.querySelector(`[data-stats-focus="${focus}"]`)?.focus();
+  }
+
+  // {total, number: {total, by: Map(id сложности → сколько)}, choice: {…}}
+  function countQuestions(qs) {
+    const out = { total: 0 };
+    for (const k of STAT_KINDS) out[k.code] = { total: 0, by: new Map() };
+    for (const q of qs) {
+      const c = out[q.kind];
+      if (!c) continue;
+      c.total++;
+      c.by.set(q.difficulty_id, (c.by.get(q.difficulty_id) || 0) + 1);
+      out.total++;
+    }
+    return out;
+  }
+
+  // На сколько партий хватит вопросов: для каждого вида — сколько их есть, делённое на
+  // сколько уходит на партию (с округлением вниз); итог — наименьшее из этого. Вид, которого
+  // по настройкам в партии 0, партии не ограничивает.
+  function estimateGames(counts) {
+    const parts = STAT_KINDS.map((k) => {
+      const per = st.plan?.[k.code]?.per_game ?? null;
+      const have = counts[k.code].total;
+      return { kind: k, have, per, games: per > 0 ? Math.floor(have / per) : null };
+    });
+    const used = parts.filter((p) => p.per > 0);
+    const games = st.plan && used.length && parts.every((p) => p.per != null)
+      ? Math.min(...used.map((p) => p.games)) : null;
+    for (const p of parts) p.limits = games != null && used.length > 1 && p.games === games;
+    return { parts, games };
+  }
+
+  function fmt(n) {
+    return Number(n).toLocaleString('ru-RU');
+  }
+
+  function statsTab() {
+    const active = st.questions.filter((q) => q.is_active);
+    const inactive = st.questions.length - active.length;
+    const selected = st.topics.filter((t) => !st.statsOff.has(t.id));
+    const selectedIds = new Set(selected.map((t) => t.id));
+    const inSelected = countQuestions(active.filter((q) => q.topic_ids.some((id) => selectedIds.has(id))));
+    const noTopic = active.filter((q) => !q.topic_ids.length);
+
+    const planProblem = st.planError && !st.planLoading
+      ? h('div', { class: 'status error stats-error', role: 'alert' },
+        h('span', {}, `Не удалось загрузить настройки партии: ${st.planError}`),
+        h('button', { class: 'btn', onclick: loadPlan }, 'Повторить'))
+      : null;
+
+    const tiles = h('div', { class: 'stat-tiles' },
+      gamesTile(estimateGames(inSelected), selected.length),
+      planTile('number', 'Вопросов с числом в партии, не больше'),
+      planTile('choice', 'Вопросов с вариантами в партии, не больше'));
+
+    const all = h('input', {
+      type: 'checkbox', 'data-stats-focus': 'all',
+      checked: st.topics.length > 0 && selected.length === st.topics.length,
+      disabled: !st.topics.length,
+      onchange: (e) => {
+        if (e.target.checked) st.statsOff.clear();
+        else for (const t of st.topics) st.statsOff.add(t.id);
+        renderStats();
+      },
+    });
+    all.indeterminate = selected.length > 0 && selected.length < st.topics.length;
+
+    const diffs = st.difficulties;
+    const head = h('thead', {},
+      h('tr', {},
+        h('th', { rowspan: 2, class: 'name' },
+          h('label', { class: 'check' }, all, h('span', {}, 'Тема'))),
+        STAT_KINDS.map((k) => h('th', { colspan: diffs.length + 1, class: 'grp sep' },
+          h('span', { class: `tag ${k.code}` }, k.label))),
+        h('th', { rowspan: 2, class: 'sep' }, 'Всего')),
+      h('tr', {},
+        STAT_KINDS.map(() => [
+          diffs.map((d, i) => h('th', { class: i ? null : 'sep' }, d.name)),
+          h('th', {}, 'Всего'),
+        ])));
+
+    const rows = st.topics.map((t) => {
+      const on = !st.statsOff.has(t.id);
+      const box = h('input', {
+        type: 'checkbox', checked: on, 'data-stats-focus': `topic-${t.id}`,
+        onchange: (e) => {
+          if (e.target.checked) st.statsOff.delete(t.id);
+          else st.statsOff.add(t.id);
+          renderStats();
+        },
+      });
+      return statsRow(h('label', { class: 'check' }, box, h('span', {}, t.name)),
+        countQuestions(active.filter((q) => q.topic_ids.includes(t.id))), on ? '' : 'off');
+    });
+    if (noTopic.length) {
+      rows.push(statsRow(
+        h('span', { class: 'no-topic', title: 'У этих вопросов нет темы, поэтому в расчёт партий они не входят' }, 'Без темы'),
+        countQuestions(noTopic), 'off'));
+    }
+    if (!rows.length) {
+      rows.push(h('tr', {}, h('td', { class: 'empty', colspan: 2 + 2 * (diffs.length + 1) }, 'Тем пока нет')));
+    }
+
+    const foot = h('tfoot', {},
+      statsRow(h('span', {}, 'В выделенных темах', h('span', { class: 'muted small' }, ' · без повторов')), inSelected, ''),
+      statsRow(h('span', {}, 'Все активные вопросы'), countQuestions(active), ''));
+
+    const notes = [
+      'Вопрос с несколькими темами считается в каждой своей теме, а в итоговых строках — один раз.',
+      noTopic.length ? '«Без темы» — вопросы без единой темы: в расчёт партий они не входят.' : null,
+      inactive ? `Выключенные вопросы не учитываются: их ${fmt(inactive)}.` : null,
+    ].filter(Boolean).join(' ');
+
+    return h('div', { class: 'stats' },
+      planProblem,
+      tiles,
+      h('section', { class: 'panel stats-panel', 'aria-labelledby': 'stats-table-title' },
+        h('div', { class: 'stats-head' },
+          h('h2', { id: 'stats-table-title' }, 'Активные вопросы по темам'),
+          h('span', { class: 'muted small' }, `В расчёте партий ${fmt(selected.length)} из ${fmt(st.topics.length)} ${plural(st.topics.length, 'темы', 'тем', 'тем')}`)),
+        h('div', { class: 'table-wrap' },
+          h('table', { class: 'stats-table', 'aria-labelledby': 'stats-table-title' }, head, h('tbody', {}, rows), foot)),
+        h('p', { class: 'hint' }, notes)));
+  }
+
+  function statsRow(name, c, cls) {
+    const num = (n, extra) => h('td', { class: [n ? '' : 'zero', extra].filter(Boolean).join(' ') || null }, fmt(n));
+    return h('tr', { class: cls || null },
+      h('th', { scope: 'row', class: 'name' }, name),
+      STAT_KINDS.map((k) => [
+        st.difficulties.map((d, i) => num(c[k.code].by.get(d.id) || 0, i ? '' : 'sep')),
+        num(c[k.code].total, 'kind-total'),
+      ]),
+      num(c.total, 'total sep'));
+  }
+
+  function gamesTile({ parts, games }, selectedCount) {
+    let note = null;
+    if (!st.topics.length) note = 'Тем пока нет';
+    else if (!selectedCount) note = 'Не выделено ни одной темы — отметьте темы в таблице ниже';
+    else if (!st.plan) note = st.planLoading ? 'Загружаем настройки партии…' : 'Нет настроек партии';
+    else if (parts.every((p) => p.per === 0)) note = 'По настройкам в партии нет вопросов';
+    else if (games == null) note = 'Задайте в config, сколько вопросов каждого вида в партии';
+    else note = `Вопросы из ${fmt(selectedCount)} ${plural(selectedCount, 'выделенной темы', 'выделенных тем', 'выделенных тем')}, без повторов`;
+
+    const value = games == null
+      ? h('div', { class: 'stat-value' }, st.planLoading && !st.plan ? '…' : '—')
+      : h('div', { class: 'stat-value' }, fmt(games), h('span', { class: 'stat-unit' }, plural(games, 'партия', 'партии', 'партий')));
+
+    return h('div', { class: 'stat-tile hero' },
+      h('div', { class: 'stat-label' }, 'Активных вопросов хватит на'),
+      value,
+      h('div', { class: 'stat-note' }, note),
+      h('ul', { class: 'stat-parts' }, parts.map((p) => h('li', {},
+        h('span', { class: `tag ${p.kind.code}` }, p.kind.short),
+        h('span', {}, `${fmt(p.have)} ${plural(p.have, 'активный', 'активных', 'активных')}`,
+          p.per > 0 ? ` ÷ ${fmt(p.per)} в партии = ${fmt(p.games)}`
+            : p.per === 0 ? ' · в партии не используются'
+              : st.plan ? ' · нет настройки' : ''),
+        p.limits ? h('span', { class: 'badge limit' }, 'ограничивает') : null))));
+  }
+
+  function planTile(kind, label) {
+    const p = st.plan?.[kind];
+    let value = st.planLoading ? '…' : '—';
+    let note = null;
+    if (p && p.per_game != null) {
+      value = fmt(p.per_game);
+    } else if (p) {
+      note = p.value == null ? 'Нет записи в config' : `В config записано «${short(p.value, 30)}», а нужно целое число`;
+    }
+    return h('div', { class: 'stat-tile' },
+      h('div', { class: 'stat-label' }, label),
+      h('div', { class: 'stat-value' }, value),
+      note ? h('div', { class: 'stat-note warn' }, note) : null,
+      p ? h('code', { class: 'stat-key', title: 'Ключ в таблице config' }, p.key) : null);
   }
 
   return { canLeave, isDirty };
