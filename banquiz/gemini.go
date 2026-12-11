@@ -19,8 +19,10 @@ const (
 	defaultGeminiBaseURL = "https://generativelanguage.googleapis.com"
 )
 
+// answerGenerator придумывает три неверных ответа; maxLen — сколько символов самое большее
+// в каждом (0 — без предела).
 type answerGenerator interface {
-	generateWrongAnswers(ctx context.Context, question, correctAnswer string) ([]string, error)
+	generateWrongAnswers(ctx context.Context, question, correctAnswer string, maxLen int) ([]string, error)
 }
 
 // modelInPathRe находит в шаблоне адреса прокси часть «/models/<модель>:generateContent»;
@@ -130,17 +132,21 @@ func newGemini(base, key, proxy string) (*gemini, error) {
 	return g, nil
 }
 
-func (g *gemini) generateWrongAnswers(ctx context.Context, question, correctAnswer string) ([]string, error) {
+func (g *gemini) generateWrongAnswers(ctx context.Context, question, correctAnswer string, maxLen int) ([]string, error) {
 	input, _ := json.Marshal(struct {
 		Question      string `json:"question"`
 		CorrectAnswer string `json:"correct_answer"`
 	}{Question: question, CorrectAnswer: correctAnswer})
+	lengthRule := ""
+	if maxLen > 0 {
+		lengthRule = fmt.Sprintf("- каждый вариант не длиннее %d символов, считая пробелы;\n", maxLen)
+	}
 	prompt := `Ты помогаешь редактору викторины. Придумай ровно три разных неверных варианта ответа на вопрос на языке вопроса.
 
 Требования к вариантам:
 - они должны быть однозначно неправильными, но правдоподобными;
 - тип, формат, стиль и примерная длина должны соответствовать правильному ответу;
-- нельзя использовать правильный ответ, его синонимы или другие формулировки того же ответа;
+` + lengthRule + `- нельзя использовать правильный ответ, его синонимы или другие формулировки того же ответа;
 - варианты не должны повторяться;
 - не добавляй нумерацию, пояснения или другой текст.
 

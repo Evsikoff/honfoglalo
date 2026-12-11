@@ -11,20 +11,25 @@ type fakeAnswerGenerator struct {
 	calls         int
 	question      string
 	correctAnswer string
+	maxLen        int
 	answers       []string
 	err           error
 }
 
-func (f *fakeAnswerGenerator) generateWrongAnswers(_ context.Context, question, correctAnswer string) ([]string, error) {
+func (f *fakeAnswerGenerator) generateWrongAnswers(_ context.Context, question, correctAnswer string, maxLen int) ([]string, error) {
 	f.calls++
 	f.question = question
 	f.correctAnswer = correctAnswer
+	f.maxLen = maxLen
 	return f.answers, f.err
 }
 
+// пределы длины, как их отдаёт editor_get_limits
+const limitsReply = `[{"question_text":134,"answer":35}]`
+
 func TestGenerateWrongAnswersAPI(t *testing.T) {
 	a, db := newTestApp(func(string, map[string]any) (json.RawMessage, error) {
-		return json.RawMessage(`[]`), nil
+		return json.RawMessage(limitsReply), nil
 	})
 	generator := &fakeAnswerGenerator{answers: []string{"Лондон", "Берлин", "Мадрид"}}
 	a.ai = generator
@@ -38,10 +43,10 @@ func TestGenerateWrongAnswersAPI(t *testing.T) {
 	if !ok || len(answers) != 3 || answers[0] != "Лондон" {
 		t.Fatalf("answers = %v", out["answers"])
 	}
-	if generator.question != "Столица Франции?" || generator.correctAnswer != "Париж" {
-		t.Fatalf("аргументы генератора: %q, %q", generator.question, generator.correctAnswer)
+	if generator.question != "Столица Франции?" || generator.correctAnswer != "Париж" || generator.maxLen != 35 {
+		t.Fatalf("аргументы генератора: %q, %q, %d", generator.question, generator.correctAnswer, generator.maxLen)
 	}
-	if c := db.last(t); c.fn != "editor_list_difficulties" || c.args["device_id"] != dev {
+	if c := db.last(t); c.fn != "editor_get_limits" || c.args["device_id"] != dev {
 		t.Fatalf("проверка права: %+v", c)
 	}
 
@@ -57,7 +62,7 @@ func TestGenerateWrongAnswersAPI(t *testing.T) {
 
 func TestGenerateWrongAnswersUnavailable(t *testing.T) {
 	a, _ := newTestApp(func(string, map[string]any) (json.RawMessage, error) {
-		return json.RawMessage(`[]`), nil
+		return json.RawMessage(limitsReply), nil
 	})
 	code, _ := do(t, a.routes(), "POST", "/api/editor/generate-wrong-answers", dev,
 		`{"text":"Вопрос","correct_answer":"Ответ"}`)
@@ -81,7 +86,7 @@ func TestGenerateWrongAnswersChecksPrivilege(t *testing.T) {
 
 func TestGenerateWrongAnswersFailure(t *testing.T) {
 	a, _ := newTestApp(func(string, map[string]any) (json.RawMessage, error) {
-		return json.RawMessage(`[]`), nil
+		return json.RawMessage(limitsReply), nil
 	})
 	a.ai = &fakeAnswerGenerator{err: errors.New("test failure")}
 	code, out := do(t, a.routes(), "POST", "/api/editor/generate-wrong-answers", dev,

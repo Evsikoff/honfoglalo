@@ -35,7 +35,7 @@ func TestGeminiUsesProxyAndHighThinking(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	answers, err := g.generateWrongAnswers(context.Background(), "Столица Франции?", "Париж")
+	answers, err := g.generateWrongAnswers(context.Background(), "Столица Франции?", "Париж", 35)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,6 +50,9 @@ func TestGeminiUsesProxyAndHighThinking(t *testing.T) {
 	}
 	if !strings.Contains(gotBody, "Столица Франции?") || !strings.Contains(gotBody, "Париж") {
 		t.Fatalf("в запросе нет исходных данных: %s", gotBody)
+	}
+	if !strings.Contains(gotBody, "не длиннее 35 символов") {
+		t.Fatalf("в запросе нет предела длины ответа: %s", gotBody)
 	}
 	var payload map[string]any
 	if err := json.Unmarshal([]byte(gotBody), &payload); err != nil {
@@ -84,7 +87,7 @@ func TestGeminiUsesProxyURLTemplate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := g.generateWrongAnswers(context.Background(), "Столица Франции?", "Париж"); err != nil {
+	if _, err := g.generateWrongAnswers(context.Background(), "Столица Франции?", "Париж", 35); err != nil {
 		t.Fatal(err)
 	}
 	if absoluteURI {
@@ -102,7 +105,7 @@ func TestGeminiUsesProxyURLTemplate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := g.generateWrongAnswers(context.Background(), "Столица Франции?", "Париж"); err != nil {
+	if _, err := g.generateWrongAnswers(context.Background(), "Столица Франции?", "Париж", 35); err != nil {
 		t.Fatal(err)
 	}
 	if gotQueryKey != "" || gotHeaderKey != "test-key" {
@@ -117,7 +120,7 @@ func TestGeminiErrorHidesKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = g.generateWrongAnswers(context.Background(), "Вопрос", "Ответ")
+	_, err = g.generateWrongAnswers(context.Background(), "Вопрос", "Ответ", 0)
 	if err == nil || strings.Contains(err.Error(), "secret-key") {
 		t.Fatalf("error = %v", err)
 	}
@@ -174,7 +177,7 @@ func TestGeminiHTTPError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := g.generateWrongAnswers(context.Background(), "Вопрос", "Ответ"); err == nil || !strings.Contains(err.Error(), "quota exceeded") {
+	if _, err := g.generateWrongAnswers(context.Background(), "Вопрос", "Ответ", 0); err == nil || !strings.Contains(err.Error(), "quota exceeded") {
 		t.Fatalf("error = %v", err)
 	}
 }

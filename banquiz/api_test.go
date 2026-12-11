@@ -90,7 +90,7 @@ func TestEditorNeedsDevice(t *testing.T) {
 	h := a.routes()
 	for _, rq := range [][2]string{{"GET", "/api/editor"}, {"POST", "/api/editor/topics"}, {"DELETE", "/api/editor/topics/1"},
 		{"POST", "/api/editor/questions"}, {"DELETE", "/api/editor/questions/1"}, {"POST", "/api/editor/generate-wrong-answers"},
-		{"GET", "/api/editor/game-plan"}} {
+		{"GET", "/api/editor/game-plan"}, {"POST", "/api/editor/questions/import"}} {
 		if code, _ := do(t, h, rq[0], rq[1], "", `{}`); code != 401 {
 			t.Errorf("%s %s без устройства: %d", rq[0], rq[1], code)
 		}
@@ -107,6 +107,8 @@ func TestEditorLoad(t *testing.T) {
 			return json.RawMessage(`[{"id":1,"name":"Легкий","sort_order":10}]`), nil
 		case "editor_list_topics":
 			return json.RawMessage(`[{"id":5,"name":"HR","description":null,"question_count":1}]`), nil
+		case "editor_get_limits":
+			return json.RawMessage(limitsReply), nil
 		}
 		return json.RawMessage(`[{"id":9,"kind":"choice","topic_ids":[5]}]`), nil
 	})
@@ -114,10 +116,106 @@ func TestEditorLoad(t *testing.T) {
 	if code != 200 || len(out["difficulties"].([]any)) != 1 || len(out["topics"].([]any)) != 1 || len(out["questions"].([]any)) != 1 {
 		t.Fatalf("%d %v", code, out)
 	}
+	// пределы приходят объектом, а не строкой таблицы
+	if lim, ok := out["limits"].(map[string]any); !ok || lim["question_text"] != 134.0 || lim["answer"] != 35.0 {
+		t.Fatalf("limits = %v", out["limits"])
+	}
+	if len(db.calls) != 4 {
+		t.Fatalf("вызовы: %+v", db.calls)
+	}
 	for _, c := range db.calls {
 		if c.args["device_id"] != dev {
 			t.Fatalf("%s без device_id: %v", c.fn, c.args)
 		}
+	}
+}
+
+func TestEditorLoadBadLimits(t *testing.T) {
+	for _, reply := range []string{`[]`, `{"question_text":134}`, `[{"question_text":0,"answer":35}]`} {
+		a, _ := newTestApp(func(fn string, args map[string]any) (json.RawMessage, error) {
+			if fn == "editor_get_limits" {
+				return json.RawMessage(reply), nil
+			}
+			return json.RawMessage(`[]`), nil
+		})
+		if code, _ := do(t, a.routes(), "GET", "/api/editor", dev, ""); code != 502 {
+			t.Errorf("%s: ждали 502, получили %d", reply, code)
+		}
+	}
+}
+
+func TestImportQuestions(t *testing.T) {
+	var reply string
+	a, db := newTestApp(func(fn string, args map[string]any) (json.RawMessage, error) {
+		return json.RawMessage(reply), nil
+	})
+	h := a.routes()
+
+	reply = `[{"id":11,"kind":"choice"},{"id":12,"kind":"number"}]`
+	body := `{"questions":[
+	  {"no":3,"id":77,"kind":"choice","text":"Столица Франции?","difficulty_id":1,"topic_ids":[5],
+	   "correct_answer":"Париж","wrong_answer_1":"Лион","wrong_answer_2":"Ницца","wrong_answer_3":"Марсель","explanation":null},
+	  {"kind":"number","text":"Сколько?","difficulty_id":2,"answer":1945,"min_value":1900,"is_active":false}]}`
+	code, out := do(t, h, "POST", "/api/editor/questions/import", dev, body)
+	if code != 200 {
+		t.Fatalf("%d %v", code, out)
+	}
+	if qs, ok := out["questions"].([]any); !ok || len(qs) != 2 || qs[1].(map[string]any)["id"] != 12.0 {
+		t.Fatalf("questions = %v", out["questions"])
+	}
+	c := db.last(t)
+	items, _ := c.args["questions"].([]any)
+	if c.fn != "editor_import_questions" || c.args["device_id"] != dev || len(items) != 2 {
+		t.Fatalf("вызов: %+v", c)
+	}
+	first, second := items[0].(map[string]any), items[1].(map[string]any)
+	want := map[string]any{"no": 3.0, "kind": "choice", "question_text": "Столица Франции?", "difficulty_id": 1.0,
+		"correct_answer": "Париж", "wrong_answer_3": "Марсель", "answer": nil}
+	for k, v := range want {
+		if first[k] != v {
+			t.Errorf("первый: %s = %v, ждали %v", k, first[k], v)
+		}
+	}
+	if _, ok := first["question_id"]; ok {
+		t.Errorf("загрузка только создаёт вопросы, question_id передавать нельзя: %v", first)
+	}
+	// без no — место в списке; без тем — пустой массив
+	if second["no"] != 2.0 || second["answer"] != 1945.0 || second["min_value"] != 1900.0 || second["is_active"] != false {
+		t.Errorf("второй: %v", second)
+	}
+	if ids, ok := second["topic_ids"].([]any); !ok || len(ids) != 0 {
+		t.Errorf("второй: topic_ids = %v", second["topic_ids"])
+	}
+
+	// база вернула не столько вопросов, сколько отправили
+	reply = `[{"id":11}]`
+	if code, _ := do(t, h, "POST", "/api/editor/questions/import", dev, body); code != 502 {
+		t.Errorf("неполный ответ базы: %d", code)
+	}
+
+	// пустой список и слишком длинный список в базу не уходят
+	calls := len(db.calls)
+	if code, _ := do(t, h, "POST", "/api/editor/questions/import", dev, `{"questions":[]}`); code != 400 {
+		t.Errorf("пустой список: %d", code)
+	}
+	many := `{"questions":[` + strings.TrimSuffix(strings.Repeat(`{"kind":"choice"},`, maxImportQuestions+1), ",") + `]}`
+	if code, out := do(t, h, "POST", "/api/editor/questions/import", dev, many); code != 400 || !strings.Contains(out["error"].(string), "500") {
+		t.Errorf("слишком много вопросов: %d %v", code, out)
+	}
+	huge := `{"questions":[{"kind":"choice","text":"` + strings.Repeat("я", maxImportBody) + `"}]}`
+	if code, _ := do(t, h, "POST", "/api/editor/questions/import", dev, huge); code != 413 {
+		t.Errorf("слишком большой запрос: %d", code)
+	}
+	if len(db.calls) != calls {
+		t.Errorf("отклонённые запросы не должны вызывать базу: %+v", db.calls[calls:])
+	}
+
+	// ошибку проверки база подписывает номером вопроса: показываем как есть
+	a, _ = newTestApp(func(string, map[string]any) (json.RawMessage, error) {
+		return nil, &dbError{Code: "22023", Message: "Вопрос № 3: Текст вопроса длиннее 134 символов: сейчас 140. Сократите его", Status: 400}
+	})
+	if code, out := do(t, a.routes(), "POST", "/api/editor/questions/import", dev, body); code != 400 || !strings.HasPrefix(out["error"].(string), "Вопрос № 3:") {
+		t.Errorf("ошибка проверки: %d %v", code, out)
 	}
 }
 

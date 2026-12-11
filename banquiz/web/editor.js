@@ -4,10 +4,14 @@
 // Новый вопрос сразу получает темы предыдущего — того, который последним открывали или
 // сохраняли (при первом заходе — самого нового в списке).
 // Вкладка «Темы»: добавить, переименовать, удалить.
+// Вкладка «Загрузка из JSON»: скачать JSON-схему файла (с имеющимися темами) и загрузить по
+// ней сразу много вопросов.
 // Вкладка «Статистика»: настройки партии из config, на сколько партий хватит активных
 // вопросов в выделенных темах, сколько активных вопросов в каждой теме и всего.
+// Длина текста вопроса и вариантов ответа ограничена (пределы приходят из базы).
 
 import { h, fill, plural } from './dom.js';
+import { IMPORT_MAX_QUESTIONS, SCHEMA_FILE_NAME, buildImportSchema, charCount, checkImport } from './bulk.js';
 
 const KINDS = [
   { code: 'choice', label: 'С вариантами', short: 'Варианты' },
@@ -37,19 +41,22 @@ export function mountEditor(root, { api }) {
     planLoading: false,
     planError: null,
     statsOff: new Set(), // темы, которые сняли в статистике; новые темы выделены сразу
+    limits: null, // {question_text, answer}: сколько символов самое большее
+    imp: { result: null, stale: false, busy: false, status: null, onlyProblems: false }, // загрузка из JSON
   };
 
   // ---------------------------------------------------------------- каркас
 
   const tabQ = h('button', { class: 'tab', role: 'tab', onclick: () => setTab('questions') });
   const tabT = h('button', { class: 'tab', role: 'tab', onclick: () => setTab('topics') });
+  const tabI = h('button', { class: 'tab', role: 'tab', onclick: () => setTab('import') }, 'Загрузка из JSON');
   const tabS = h('button', { class: 'tab', role: 'tab', onclick: () => setTab('stats') }, 'Статистика');
   const body = h('div', { class: 'editor-body' });
   fill(root,
     h('section', { class: 'editor' },
       h('div', { class: 'editor-head' },
         h('h1', {}, 'Редактор вопросов'),
-        h('div', { class: 'tabs', role: 'tablist' }, tabQ, tabT, tabS)),
+        h('div', { class: 'tabs', role: 'tablist' }, tabQ, tabT, tabI, tabS)),
       body));
 
   // вкладка «Вопросы» строится один раз: поле поиска не теряет фокус при обновлении списка
@@ -79,7 +86,9 @@ export function mountEditor(root, { api }) {
   const qpane = h('div', { class: 'qpane' },
     h('aside', { class: 'qlist' },
       h('div', { class: 'qlist-tools' },
-        h('button', { class: 'btn primary', onclick: () => openNew() }, '+ Новый вопрос'),
+        h('div', { class: 'qlist-add' },
+          h('button', { class: 'btn primary', onclick: () => openNew() }, '+ Новый вопрос'),
+          h('button', { class: 'btn', onclick: () => setTab('import'), title: 'Загрузить сразу много вопросов из JSON-файла' }, 'Загрузить из JSON')),
         search,
         h('div', { class: 'filters' }, topicFilter, kindFilter),
         counter),
@@ -95,6 +104,7 @@ export function mountEditor(root, { api }) {
       st.difficulties = d.difficulties;
       st.topics = d.topics;
       st.questions = d.questions.map(normalize);
+      st.limits = d.limits || null;
       st.prev = st.questions[0] || null;
     } catch (e) {
       fill(body,
@@ -119,6 +129,7 @@ export function mountEditor(root, { api }) {
     fill(tabT, 'Темы ', h('span', { class: 'tab-count' }, st.topics.length));
     tabQ.setAttribute('aria-selected', String(st.tab === 'questions'));
     tabT.setAttribute('aria-selected', String(st.tab === 'topics'));
+    tabI.setAttribute('aria-selected', String(st.tab === 'import'));
     tabS.setAttribute('aria-selected', String(st.tab === 'stats'));
   }
 
@@ -130,6 +141,9 @@ export function mountEditor(root, { api }) {
       renderCard();
     } else if (st.tab === 'topics') {
       fill(body, renderTopicsTab());
+    } else if (st.tab === 'import') {
+      fill(body, importPane());
+      runImportCheck(); // темы и вопросы могли поменяться
     } else {
       renderStats();
     }
@@ -370,7 +384,7 @@ export function mountEditor(root, { api }) {
 
     const text = h('label', { class: 'field' },
       h('span', { class: 'label' }, 'Текст вопроса'),
-      h('textarea', { class: 'input', rows: 3, value: f.text, oninput: onText('text') }));
+      limited(h('textarea', { class: 'input', rows: 3, value: f.text, oninput: onText('text') }), st.limits?.question_text));
 
     if (f.kind === 'choice') {
       aiButton = h('button', {
@@ -383,16 +397,17 @@ export function mountEditor(root, { api }) {
       ? h('div', { class: 'field answers' },
         h('label', { class: 'field tight' },
           h('span', { class: 'label' }, 'Правильный ответ'),
-          h('input', { class: 'input correct', value: f.correct_answer, oninput: onText('correct_answer') })),
+          limited(h('input', { class: 'input correct', value: f.correct_answer, oninput: onText('correct_answer') }), st.limits?.answer)),
         h('div', { class: 'wrong-head' },
           h('div', { class: 'label' }, 'Неверные ответы'),
           aiButton),
         h('div', { class: 'wrongs' },
-          [1, 2, 3].map((i) => h('input', {
+          [1, 2, 3].map((i) => limited(h('input', {
             class: 'input wrong', value: f[`wrong_answer_${i}`], placeholder: `Неверный ответ ${i}`,
             'aria-label': `Неверный ответ ${i}`, oninput: onText(`wrong_answer_${i}`),
-          }))),
-        h('div', { class: 'hint' }, 'В игре варианты перемешиваются'))
+          }), st.limits?.answer))),
+        h('div', { class: 'hint' }, 'В игре варианты перемешиваются',
+          st.limits ? ` · каждый вариант — не длиннее ${st.limits.answer} символов` : ''))
       : h('div', { class: 'field' },
         h('div', { class: 'numbers' },
           h('label', {},
@@ -451,6 +466,30 @@ export function mountEditor(root, { api }) {
 
     fill(card, head, kind, text, answers, difficulty, topics, explanation, active, actions, usedHint, statusBox);
     setBusy(st.busy);
+  }
+
+  // Поле с пределом длины: рядом счётчик «сколько / предел», он и поле краснеют, когда
+  // текст длиннее. Считается, как в базе: без пробелов по краям, символы Юникода
+  let limitSeq = 0;
+  function limited(input, max) {
+    if (!max) return input;
+    const area = input.tagName === 'TEXTAREA';
+    // счётчик — описание поля, а не часть его названия (поле обёрнуто в <label>)
+    const count = h('span', { class: 'limit-count', id: `limit-${++limitSeq}`, 'aria-hidden': 'true' });
+    input.setAttribute('aria-describedby', count.id);
+    const sync = () => {
+      const n = charCount(input.value.trim());
+      const over = n > max;
+      count.textContent = `${n} / ${max}`;
+      count.title = over ? `Длиннее ${max} символов: сократите на ${n - max}` : `Не длиннее ${max} символов`;
+      count.classList.toggle('over', over);
+      count.classList.toggle('near', !over && n > max * 0.85);
+      input.classList.toggle('over', over);
+      input.setAttribute('aria-invalid', String(over));
+    };
+    input.addEventListener('input', sync);
+    sync();
+    return h('span', { class: 'limited' + (area ? ' area' : '') }, input, count);
   }
 
   function topicChip(t) {
@@ -541,7 +580,10 @@ export function mountEditor(root, { api }) {
       if (!unchanged()) return;
       for (let i = 0; i < 3; i++) form[`wrong_answer_${i + 1}`] = d.answers[i].trim();
       renderCard();
-      setCardStatus('ok', 'Неверные ответы добавлены. Проверьте их перед сохранением');
+      const max = st.limits?.answer;
+      const long = max ? d.answers.filter((a) => charCount(a.trim()) > max).length : 0;
+      setCardStatus('ok', 'Неверные ответы добавлены. Проверьте их перед сохранением'
+        + (long ? `. ${long > 1 ? 'Некоторые длиннее' : 'Один длиннее'} ${max} символов — сократите` : ''));
     } catch (e) {
       if (unchanged()) setCardStatus('error', e.message);
     } finally {
@@ -583,16 +625,25 @@ export function mountEditor(root, { api }) {
     return n;
   }
 
+  // Длиннее предела не сохраняем: та же проверка есть в базе, здесь — чтобы сказать сразу
+  function checkLength(label, s, max) {
+    const n = charCount(s);
+    if (max && n > max) throw new Error(`${label} длиннее ${max} символов: сейчас ${n}. Сократите его`);
+  }
+
   function payload(f) {
     const p = {
-      id: f.id, kind: f.kind, text: f.text, difficulty_id: f.difficulty_id, topic_ids: f.topic_ids,
+      id: f.id, kind: f.kind, text: f.text.trim(), difficulty_id: f.difficulty_id, topic_ids: f.topic_ids,
       explanation: f.explanation.trim() || null, is_active: f.is_active,
     };
+    checkLength('Текст вопроса', p.text, st.limits?.question_text);
     if (f.kind === 'choice') {
       Object.assign(p, {
-        correct_answer: f.correct_answer, wrong_answer_1: f.wrong_answer_1,
-        wrong_answer_2: f.wrong_answer_2, wrong_answer_3: f.wrong_answer_3,
+        correct_answer: f.correct_answer.trim(), wrong_answer_1: f.wrong_answer_1.trim(),
+        wrong_answer_2: f.wrong_answer_2.trim(), wrong_answer_3: f.wrong_answer_3.trim(),
       });
+      checkLength('Правильный ответ', p.correct_answer, st.limits?.answer);
+      for (const i of [1, 2, 3]) checkLength(`Неверный ответ ${i}`, p[`wrong_answer_${i}`], st.limits?.answer);
     } else {
       p.answer = parseNumber(f.answer, 'Правильный ответ');
       p.min_value = parseNumber(f.min_value, 'Минимум');
@@ -766,6 +817,284 @@ export function mountEditor(root, { api }) {
     if (st.saved) st.saved.topic_ids = drop(st.saved.topic_ids);
     if (st.filter.topic === String(id)) st.filter.topic = '';
     st.statsOff.delete(id);
+  }
+
+  // ---------------------------------------------------------------- вкладка «Загрузка из JSON»
+  //
+  // 1. Скачать JSON-схему: формат файла, имеющиеся темы и сложности, пределы длины. Схему
+  //    можно отдать ИИ вместе с просьбой придумать вопросы.
+  // 2. Выбрать файл или вставить JSON: страница сразу проверяет каждый вопрос.
+  // 3. Загрузить годные. Вопросы, текст которых уже есть в базе или выше в файле,
+  //    пропускаются, поэтому исправленный файл можно загрузить целиком ещё раз.
+  // Вкладка строится один раз: вставленный текст не пропадает при переходах между вкладками.
+
+  const IMPORT_SUMMARY = { ok: 'к загрузке', exists: 'уже есть в базе', repeat: 'повторяются в файле', error: 'с ошибками' };
+  const IMPORT_STATUS = { ok: 'к загрузке', exists: 'уже есть в базе', repeat: 'повтор в файле', error: 'ошибка' };
+  const IMPORT_FILE_MAX = 8 << 20; // больше сервер всё равно не примет
+
+  let impPane = null;
+  let impInfo, impSchemaButtons, impSource, impFileName, impSummary, impActions, impLoadBtn, impStatusBox, impList;
+  let impTimer = null;
+
+  function importPane() {
+    if (impPane) {
+      renderImportInfo();
+      return impPane;
+    }
+
+    impInfo = h('div', { class: 'import-info' });
+    impSchemaButtons = [
+      h('button', { class: 'btn primary', onclick: downloadSchema }, 'Скачать JSON-схему'),
+      h('button', { class: 'btn', onclick: copySchema }, 'Копировать схему'),
+    ];
+
+    const fileInput = h('input', {
+      type: 'file', accept: '.json,application/json,text/plain', hidden: true,
+      onchange: (e) => {
+        readImportFile(e.target.files[0]);
+        e.target.value = ''; // тот же файл можно выбрать ещё раз
+      },
+    });
+    impFileName = h('span', { class: 'muted small import-file' });
+    impSource = h('textarea', {
+      class: 'input import-source', rows: 10, spellcheck: 'false', 'aria-label': 'JSON с вопросами',
+      placeholder: '{\n  "questions": [\n    { "kind": "choice", "text": "…", … }\n  ]\n}',
+      oninput: () => {
+        impFileName.textContent = '';
+        st.imp.status = null;
+        st.imp.stale = true; // пока не проверили, загружать нечего
+        clearTimeout(impTimer);
+        impTimer = setTimeout(runImportCheck, 300);
+        renderImportState();
+      },
+    });
+    const hasFiles = (e) => !!e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+    const drop = h('div', {
+      class: 'import-drop',
+      ondragover: (e) => {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        drop.classList.add('drag');
+      },
+      ondragleave: () => drop.classList.remove('drag'),
+      ondrop: (e) => {
+        drop.classList.remove('drag');
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        readImportFile(e.dataTransfer.files[0]);
+      },
+    },
+    h('div', { class: 'import-actions' },
+      h('button', { class: 'btn', onclick: () => fileInput.click() }, 'Выбрать файл…'),
+      fileInput, impFileName,
+      h('span', { class: 'muted small' }, 'или перетащите его сюда, или вставьте текст ниже')),
+    impSource);
+
+    impSummary = h('div', { class: 'import-summary-box' });
+    impLoadBtn = h('button', { class: 'btn primary', onclick: uploadImport }, 'Загрузить');
+    impActions = h('div', { class: 'import-actions' },
+      impLoadBtn,
+      h('button', { class: 'btn ghost', onclick: clearImport }, 'Очистить'));
+    impStatusBox = h('div', { class: 'status-box', 'aria-live': 'polite' });
+    impList = h('div', {});
+
+    const step = (no, title, ...content) => h('section', { class: 'import-step' },
+      h('h2', {}, h('span', { class: 'step-no', 'aria-hidden': 'true' }, no), title), content);
+
+    impPane = h('div', { class: 'panel import' },
+      step('1', 'Скачайте JSON-схему', impInfo, h('div', { class: 'import-actions' }, impSchemaButtons)),
+      step('2', 'Выберите файл или вставьте JSON', drop),
+      step('3', 'Проверьте и загрузите', impSummary, impActions, impStatusBox, impList));
+    renderImportInfo();
+    return impPane;
+  }
+
+  function renderImportInfo() {
+    const n = st.topics.length;
+    const lim = st.limits;
+    const ready = n > 0 && !!lim;
+    fill(impInfo,
+      h('p', { class: 'muted' },
+        `В схеме — формат файла, ${fmt(n)} ${plural(n, 'имеющаяся тема', 'имеющиеся темы', 'имеющихся тем')}, `,
+        `сложности (${st.difficulties.map((d) => d.name).join(', ')})`,
+        lim ? ` и пределы длины: текст вопроса — до ${lim.question_text} символов, вариант ответа — до ${lim.answer}` : '',
+        `. За один раз можно загрузить до ${IMPORT_MAX_QUESTIONS} вопросов. `,
+        'Отдайте схему ИИ вместе с просьбой придумать вопросы или заполните файл по ней сами.'),
+      n ? null : h('p', { class: 'hint accent' }, 'Сначала добавьте темы на вкладке «Темы»: у каждого загружаемого вопроса должна быть хотя бы одна.'));
+    for (const b of impSchemaButtons) b.disabled = !ready;
+  }
+
+  function schemaText() {
+    const schema = buildImportSchema({ topics: st.topics, difficulties: st.difficulties, limits: st.limits });
+    return JSON.stringify(schema, null, 2) + '\n';
+  }
+
+  function downloadSchema() {
+    const url = URL.createObjectURL(new Blob([schemaText()], { type: 'application/json' }));
+    const a = h('a', { href: url, download: SCHEMA_FILE_NAME, hidden: true });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+
+  async function copySchema(e) {
+    const btn = e.currentTarget;
+    const label = btn.textContent;
+    try {
+      await navigator.clipboard.writeText(schemaText());
+      btn.textContent = 'Скопировано';
+    } catch {
+      btn.textContent = 'Не удалось — скачайте файлом';
+    }
+    setTimeout(() => { btn.textContent = label; }, 2000);
+  }
+
+  async function readImportFile(file) {
+    if (!file) return;
+    if (file.size > IMPORT_FILE_MAX) {
+      st.imp.status = { type: 'error', text: `Файл «${file.name}» слишком большой. Разделите его на части` };
+      renderImportState();
+      return;
+    }
+    let text;
+    try {
+      text = await file.text();
+    } catch {
+      st.imp.status = { type: 'error', text: `Не удалось прочитать файл «${file.name}»` };
+      renderImportState();
+      return;
+    }
+    impSource.value = text;
+    impFileName.textContent = file.name;
+    st.imp.status = null;
+    runImportCheck();
+  }
+
+  function runImportCheck() {
+    clearTimeout(impTimer);
+    if (!impSource) return;
+    st.imp.stale = false;
+    st.imp.result = checkImport(impSource.value, {
+      topics: st.topics, difficulties: st.difficulties, limits: st.limits || {}, questions: st.questions,
+    });
+    renderImportPreview();
+    renderImportState();
+  }
+
+  function renderImportPreview() {
+    const r = st.imp.result;
+    impActions.hidden = !r || !!r.empty || !!r.error;
+    if (!r || r.empty) {
+      fill(impSummary, h('p', { class: 'muted' }, 'Здесь появится проверка файла: какие вопросы готовы к загрузке, какие уже есть и где ошибки.'));
+      fill(impList);
+      return;
+    }
+    if (r.error) {
+      fill(impSummary, h('div', { class: 'status error', role: 'alert' }, r.error));
+      fill(impList);
+      return;
+    }
+    const c = r.counts;
+    const problems = c.total - c.ok;
+    const only = st.imp.onlyProblems && problems > 0;
+    fill(impSummary,
+      h('div', { class: 'import-summary' },
+        h('strong', {}, `В файле ${fmt(c.total)} ${plural(c.total, 'вопрос', 'вопроса', 'вопросов')}:`),
+        ['ok', 'exists', 'repeat', 'error'].filter((k) => k === 'ok' || c[k])
+          .map((k) => h('span', { class: `badge imp-${k}` }, `${IMPORT_SUMMARY[k]}: ${fmt(c[k])}`))),
+      c.exists || c.repeat
+        ? h('p', { class: 'hint' }, 'Вопросы, которые уже есть в базе или повторяются в файле, пропускаются. Сравнивается текст вопроса без учёта регистра и лишних пробелов.')
+        : null,
+      c.error
+        ? h('p', { class: 'hint' }, 'Вопросы с ошибками не загрузятся. Исправьте их здесь или в файле и проверьте снова: уже загруженные вопросы пропустятся как повторы.')
+        : null,
+      problems
+        ? h('label', { class: 'check small' },
+          h('input', {
+            type: 'checkbox', checked: st.imp.onlyProblems,
+            onchange: (e) => { st.imp.onlyProblems = e.target.checked; renderImportPreview(); },
+          }),
+          h('span', {}, 'Показывать только вопросы, которые не загрузятся'))
+        : null);
+    const shown = only ? r.items.filter((it) => it.status !== 'ok') : r.items;
+    fill(impList, h('ul', { class: 'import-items' }, shown.map(importItemEl)));
+  }
+
+  function importItemEl(it) {
+    const kind = KINDS.find((k) => k.code === it.kind);
+    const note = it.status === 'exists' ? `Такой вопрос уже есть: № ${it.sameAs}`
+      : it.status === 'repeat' ? `Повторяет вопрос № ${it.sameAs} из этого файла` : null;
+    const answers = [];
+    if (it.correct != null) {
+      answers.push(h('span', { class: 'ans correct', title: 'Правильный ответ' },
+        typeof it.correct === 'number' ? fmt(it.correct) : it.correct));
+    }
+    for (const w of it.wrong) answers.push(h('span', { class: 'ans', title: 'Неверный ответ' }, w));
+    if (it.range) {
+      answers.push(h('span', { class: 'muted' },
+        `от ${it.range.min != null ? fmt(it.range.min) : '…'} до ${it.range.max != null ? fmt(it.range.max) : '…'}`));
+    }
+    return h('li', { class: `import-item ${it.status}` },
+      h('div', { class: 'import-item-head' },
+        h('span', { class: 'import-no' }, `№ ${it.no}`),
+        kind ? h('span', { class: `tag ${kind.code}` }, kind.short) : null,
+        it.difficulty ? h('span', { class: 'tag' }, it.difficulty.name) : null,
+        it.payload && !it.payload.is_active ? h('span', { class: 'tag off' }, 'выключен') : null,
+        h('span', { class: 'spacer' }),
+        h('span', { class: `badge imp-${it.status}` }, IMPORT_STATUS[it.status])),
+      h('div', { class: 'import-item-text' + (it.text ? '' : ' muted') }, it.text || 'Без текста'),
+      answers.length ? h('div', { class: 'import-item-answers' }, answers) : null,
+      it.topicNames.length ? h('div', { class: 'muted small' }, `Темы: ${it.topicNames.join(', ')}`) : null,
+      note ? h('div', { class: 'muted small' }, note) : null,
+      it.status === 'error' ? h('ul', { class: 'import-errors' }, it.errors.map((e) => h('li', {}, e))) : null);
+  }
+
+  function renderImportState() {
+    if (!impLoadBtn) return;
+    const n = st.imp.result?.counts?.ok || 0;
+    impLoadBtn.textContent = st.imp.busy ? 'Загружаем…'
+      : n ? `Загрузить ${fmt(n)} ${plural(n, 'вопрос', 'вопроса', 'вопросов')}` : 'Загружать нечего';
+    impLoadBtn.disabled = st.imp.busy || st.imp.stale || !n;
+    impLoadBtn.setAttribute('aria-busy', String(st.imp.busy));
+    impSource.readOnly = st.imp.busy;
+    fill(impStatusBox, statusEl(st.imp.status));
+  }
+
+  function clearImport() {
+    impSource.value = '';
+    impFileName.textContent = '';
+    st.imp.status = null;
+    st.imp.onlyProblems = false;
+    runImportCheck();
+    impSource.focus();
+  }
+
+  async function uploadImport() {
+    const ready = st.imp.result?.items?.filter((it) => it.status === 'ok') || [];
+    if (!ready.length || st.imp.busy || st.imp.stale) return;
+    st.imp.busy = true;
+    st.imp.status = null;
+    renderImportState();
+    try {
+      const d = await api('POST', '/api/editor/questions/import', {
+        questions: ready.map((it) => ({ ...it.payload, no: it.no })),
+      });
+      const added = (d.questions || []).map(normalize);
+      st.questions = [...added, ...st.questions].sort((a, b) => b.id - a.id);
+      recountTopics();
+      renderTabs();
+      const n = added.length;
+      st.imp.status = {
+        type: 'ok',
+        text: `${plural(n, 'Загружен', 'Загружено', 'Загружено')} ${fmt(n)} ${plural(n, 'вопрос', 'вопроса', 'вопросов')}. Они уже в списке на вкладке «Вопросы»`,
+      };
+    } catch (e) {
+      st.imp.status = { type: 'error', text: e.message };
+    } finally {
+      st.imp.busy = false;
+    }
+    runImportCheck(); // загруженные теперь «уже есть в базе»
   }
 
   // ---------------------------------------------------------------- вкладка «Статистика»

@@ -189,6 +189,38 @@ select.input { padding-right: 28px; }
 .input.correct { border-color: #9ccfb4; background: #f6fbf8; }
 .input.correct:focus { border-color: var(--ok); }
 
+/* поле с пределом длины: счётчик «сколько / предел» */
+.limited { position: relative; display: block; min-width: 0; }
+.limited.area { display: grid; gap: 4px; }
+.limited:not(.area) > .input { padding-right: 72px; }
+
+.limit-count {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.limited.area > .limit-count { justify-self: end; }
+
+/* у однострочного поля счётчик внутри справа: виден при вводе и когда текст у предела */
+.limited:not(.area) > .limit-count {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  transform: translateY(-50%);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .15s;
+}
+
+.limited:focus-within > .limit-count,
+.limited > .limit-count.near,
+.limited > .limit-count.over { opacity: 1; }
+.limit-count.near { color: var(--warn); }
+.limit-count.over { color: var(--danger); font-weight: 700; }
+.input.over, .input.over:focus { border-color: var(--danger); }
+
 /* ---------------------------------------------------------- меню */
 
 .menu { max-width: 440px; margin: 56px auto; text-align: center; }
@@ -266,6 +298,9 @@ select.input { padding-right: 28px; }
   padding: 12px;
   border-bottom: 1px solid var(--line);
 }
+
+.qlist-add { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.qlist-add .btn { white-space: normal; padding: 8px 10px; }
 
 .filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 
@@ -436,6 +471,70 @@ select.input { padding-right: 28px; }
 .topic-fields { display: grid; grid-template-columns: 1fr 1.4fr; gap: 8px; }
 .topic-count { min-width: 90px; text-align: right; }
 
+/* вкладка «Загрузка из JSON» */
+
+.import { display: grid; gap: 20px; }
+.import-step { display: grid; gap: 12px; min-width: 0; }
+.import-step + .import-step { padding-top: 20px; border-top: 1px solid var(--line); }
+.import-step h2 { display: flex; align-items: center; gap: 10px; font-size: 17px; }
+
+.step-no {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.import-info { display: grid; gap: 6px; max-width: 860px; }
+.import-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.import-file { font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+
+.import-drop { display: grid; gap: 10px; border-radius: var(--radius); }
+.import-drop.drag { outline: 2px dashed var(--accent); outline-offset: 6px; }
+
+.import-source {
+  min-height: 200px;
+  font: 13px/1.45 ui-monospace, Consolas, "Courier New", monospace;
+  tab-size: 2;
+}
+
+.import-summary-box { display: grid; gap: 8px; }
+.import-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+
+.badge.imp-ok { background: var(--ok-soft); color: var(--ok); }
+.badge.imp-exists, .badge.imp-repeat { background: #eef0f3; color: #475467; }
+.badge.imp-error { background: var(--danger-soft); color: var(--danger); }
+
+.import-items { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+
+.import-item {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--line-strong);
+  border-radius: 8px;
+}
+
+.import-item.ok { border-left-color: var(--ok); }
+.import-item.error { border-left-color: var(--danger); background: #fffafa; }
+.import-item.exists .import-item-text, .import-item.repeat .import-item-text { color: var(--muted); }
+
+.import-item-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
+.import-no { font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+.import-item-text { overflow-wrap: anywhere; }
+.import-item-answers { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 13px; }
+.ans { padding: 1px 7px; border-radius: 5px; background: #f2f4f7; overflow-wrap: anywhere; }
+.ans.correct { background: var(--ok-soft); color: var(--ok); font-weight: 600; }
+.import-errors { margin: 2px 0 0; padding-left: 18px; color: var(--danger); font-size: 13px; }
+
 /* вкладка «Статистика» */
 
 .stats { display: grid; gap: 16px; }
@@ -561,6 +660,6 @@ select.input { padding-right: 28px; }
   .btn.big { font-size: 18px; }
   .stat-tiles { grid-template-columns: 1fr; }
   .stat-tile.hero .stat-value { font-size: 44px; }
-  .tabs { display: flex; width: 100%; }
+  .tabs { display: flex; flex-wrap: wrap; width: 100%; }
   .tab { flex: 1 1 auto; padding: 7px 8px; font-size: 14px; white-space: nowrap; }
 }
