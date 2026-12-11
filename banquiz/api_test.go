@@ -89,7 +89,8 @@ func TestEditorNeedsDevice(t *testing.T) {
 	a, db := newTestApp(func(string, map[string]any) (json.RawMessage, error) { return json.RawMessage(`[]`), nil })
 	h := a.routes()
 	for _, rq := range [][2]string{{"GET", "/api/editor"}, {"POST", "/api/editor/topics"}, {"DELETE", "/api/editor/topics/1"},
-		{"POST", "/api/editor/questions"}, {"DELETE", "/api/editor/questions/1"}} {
+		{"POST", "/api/editor/questions"}, {"DELETE", "/api/editor/questions/1"}, {"POST", "/api/editor/generate-wrong-answers"},
+		{"GET", "/api/editor/game-plan"}} {
 		if code, _ := do(t, h, rq[0], rq[1], "", `{}`); code != 401 {
 			t.Errorf("%s %s без устройства: %d", rq[0], rq[1], code)
 		}
@@ -117,6 +118,53 @@ func TestEditorLoad(t *testing.T) {
 		if c.args["device_id"] != dev {
 			t.Fatalf("%s без device_id: %v", c.fn, c.args)
 		}
+	}
+}
+
+func TestGamePlan(t *testing.T) {
+	reply := `[{"key":"bi.plan.quantity.numbers.question.game","value":" 6 "}]`
+	a, db := newTestApp(func(fn string, args map[string]any) (json.RawMessage, error) {
+		return json.RawMessage(reply), nil
+	})
+	h := a.routes()
+
+	// записи с вариантами в config нет
+	code, out := do(t, h, "GET", "/api/editor/game-plan", dev, "")
+	if code != 200 {
+		t.Fatalf("%d %v", code, out)
+	}
+	c := db.last(t)
+	keys, _ := c.args["config_keys"].([]any)
+	if c.fn != "editor_get_config" || c.args["device_id"] != dev || len(keys) != 2 ||
+		keys[0] != "bi.plan.quantity.numbers.question.game" || keys[1] != "bi.plan.quantity.options.question.game" {
+		t.Fatalf("вызов: %+v", c)
+	}
+	num := out["number"].(map[string]any)
+	if num["key"] != "bi.plan.quantity.numbers.question.game" || num["value"] != " 6 " || num["per_game"] != 6.0 {
+		t.Errorf("number = %v", num)
+	}
+	choice := out["choice"].(map[string]any)
+	if choice["key"] != "bi.plan.quantity.options.question.game" || choice["value"] != nil || choice["per_game"] != nil {
+		t.Errorf("choice = %v", choice)
+	}
+
+	// в config не целое неотрицательное число: value как есть, per_game пустое
+	for _, v := range []string{"abc", "-1", "2.5", ""} {
+		reply = `[{"key":"bi.plan.quantity.options.question.game","value":"` + v + `"},
+		          {"key":"bi.plan.quantity.numbers.question.game","value":"0"}]`
+		_, out = do(t, h, "GET", "/api/editor/game-plan", dev, "")
+		choice := out["choice"].(map[string]any)
+		if choice["value"] != v || choice["per_game"] != nil {
+			t.Errorf("%q: choice = %v", v, choice)
+		}
+		if num := out["number"].(map[string]any); num["per_game"] != 0.0 {
+			t.Errorf("%q: number = %v", v, num)
+		}
+	}
+
+	reply = `{"не":"массив"}`
+	if code, _ := do(t, h, "GET", "/api/editor/game-plan", dev, ""); code != 502 {
+		t.Errorf("неожиданный ответ базы: %d", code)
 	}
 }
 
@@ -186,6 +234,7 @@ func TestDBErrors(t *testing.T) {
 		{"23505", 409, "Тема «HR» уже есть"},
 		{"23503", 409, "На этот вопрос уже отвечали"},
 		{"XX000", 502, "Ошибка базы данных, попробуйте ещё раз"},
+		{"PGRST202", 502, "В базе нет функции editor_save_question: выполните новые скрипты из banquiz/sql"},
 	}
 	for _, c := range cases {
 		a, _ := newTestApp(func(string, map[string]any) (json.RawMessage, error) {

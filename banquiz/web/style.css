@@ -347,7 +347,8 @@ select.input { padding-right: 28px; }
 .hint { font-size: 13px; color: var(--muted); }
 .hint.accent { color: var(--accent-text); }
 
-.answers > .label { margin-top: 10px; }
+.wrong-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
+.btn.ai-generate { white-space: normal; text-align: left; }
 .wrongs { display: grid; gap: 8px; }
 .numbers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .numbers label { display: grid; gap: 6px; }
@@ -435,6 +436,99 @@ select.input { padding-right: 28px; }
 .topic-fields { display: grid; grid-template-columns: 1fr 1.4fr; gap: 8px; }
 .topic-count { min-width: 90px; text-align: right; }
 
+/* вкладка «Статистика» */
+
+.stats { display: grid; gap: 16px; }
+
+.stats-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+
+.stat-tiles {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: stretch;
+}
+
+.stat-tile {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  padding: 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.stat-label { font-size: 14px; font-weight: 600; color: var(--muted); }
+.stat-value { font-size: 32px; font-weight: 700; line-height: 1.1; }
+.stat-tile.hero .stat-value { font-size: 52px; }
+.stat-unit { margin-left: 10px; font-size: 20px; font-weight: 600; color: var(--muted); }
+.stat-note { font-size: 13px; color: var(--muted); }
+.stat-note.warn { color: var(--warn); }
+.stat-key { font: 12px/1.4 ui-monospace, Consolas, "Courier New", monospace; color: var(--muted); overflow-wrap: anywhere; }
+
+.stat-parts {
+  display: grid;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 12px 0 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-parts li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.badge.limit { background: var(--warn-soft); color: var(--warn); }
+
+.stats-panel { display: grid; gap: 12px; padding: 20px; }
+.stats-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; }
+
+.table-wrap { overflow-x: auto; }
+
+.stats-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.stats-table th, .stats-table td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.stats-table thead th { font-size: 12px; font-weight: 600; color: var(--muted); vertical-align: bottom; }
+.stats-table thead .grp { text-align: center; border-bottom: 0; padding-bottom: 2px; }
+/* название темы не уезжает при прокрутке таблицы вбок (на узком экране) */
+.stats-table .name {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 200px;
+  background: var(--surface);
+  text-align: left;
+  white-space: normal;
+  font-weight: 500;
+}
+.stats-table thead .name { font-size: 14px; color: var(--text); }
+.stats-table .name .check { align-items: flex-start; }
+.stats-table .name .check input { flex: none; margin-top: 1px; }
+.stats-table .sep { border-left: 1px solid var(--line); }
+.stats-table .zero { color: #a9b1bd; }
+.stats-table .kind-total, .stats-table .total { font-weight: 700; }
+.stats-table tbody tr:hover > * { background: #f8f9fb; }
+.stats-table tbody tr.off > * { color: var(--muted); }
+.stats-table tbody tr.off .zero { color: #c4cad3; }
+.stats-table .no-topic { font-style: italic; }
+.stats-table .empty { padding: 20px; text-align: center; color: var(--muted); }
+.stats-table tfoot th, .stats-table tfoot td, .stats-table tfoot .name { background: #f8f9fb; font-weight: 700; }
+.stats-table tfoot tr:first-child > * { border-top: 2px solid var(--line-strong); }
+
 /* ---------------------------------------------------------- узкие экраны */
 
 @media (max-width: 900px) {
@@ -452,11 +546,21 @@ select.input { padding-right: 28px; }
   .topic-row { grid-template-columns: 1fr auto; }
   .topic-fields { grid-column: 1 / -1; grid-template-columns: 1fr; }
   .topic-count { text-align: left; min-width: 0; grid-column: 1 / -1; }
+
+  .stat-tiles { grid-template-columns: 1fr 1fr; }
+  .stat-tile.hero { grid-column: 1 / -1; }
+  .stats-panel { padding: 16px; }
+  .stats-table .name { min-width: 150px; }
 }
 
 @media (max-width: 520px) {
   .numbers { grid-template-columns: 1fr; }
+  .wrong-head .btn { width: 100%; }
   .card-actions .btn { flex: 1 1 100%; }
   .card-actions .spacer { display: none; }
   .btn.big { font-size: 18px; }
+  .stat-tiles { grid-template-columns: 1fr; }
+  .stat-tile.hero .stat-value { font-size: 44px; }
+  .tabs { display: flex; width: 100%; }
+  .tab { flex: 1 1 auto; padding: 7px 8px; font-size: 14px; white-space: nowrap; }
 }
