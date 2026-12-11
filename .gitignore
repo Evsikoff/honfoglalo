@@ -16,3 +16,5 @@ feedback.jsonl
 # BanQuiz: go build ./banquiz кладёт бинарник в папку banquiz
 /banquiz/banquiz
 /banquiz-server
+# Локальные ключи Supabase и Gemini
+/.env

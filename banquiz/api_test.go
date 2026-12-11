@@ -89,7 +89,7 @@ func TestEditorNeedsDevice(t *testing.T) {
 	a, db := newTestApp(func(string, map[string]any) (json.RawMessage, error) { return json.RawMessage(`[]`), nil })
 	h := a.routes()
 	for _, rq := range [][2]string{{"GET", "/api/editor"}, {"POST", "/api/editor/topics"}, {"DELETE", "/api/editor/topics/1"},
-		{"POST", "/api/editor/questions"}, {"DELETE", "/api/editor/questions/1"}} {
+		{"POST", "/api/editor/questions"}, {"DELETE", "/api/editor/questions/1"}, {"POST", "/api/editor/generate-wrong-answers"}} {
 		if code, _ := do(t, h, rq[0], rq[1], "", `{}`); code != 401 {
 			t.Errorf("%s %s без устройства: %d", rq[0], rq[1], code)
 		}

@@ -1,5 +1,6 @@
 // Command banquiz — сервер обучающей игры-викторины: отдаёт страницу (web/) и API для неё.
 // Данные лежат в Supabase, в схеме banquiz (sql/); сервер вызывает её функции через REST API.
+// Настройки можно передать через окружение или .env в рабочем каталоге; окружение имеет приоритет.
 //
 //	SUPABASE_URL=https://<проект>.supabase.co SUPABASE_SERVICE_KEY=<секретный ключ> go run ./banquiz
 //
@@ -24,10 +25,18 @@ func main() {
 	webDir := flag.String("web", "", "отдавать страницу из этой папки, а не встроенную (удобно при разработке)")
 	flag.Parse()
 
+	envValues, err := loadEnvFile(".env")
+	if err != nil {
+		log.Fatalf("загрузка .env: %v", err)
+	}
 	db, err := newSupabase(os.Getenv("SUPABASE_URL"),
 		firstEnv("SUPABASE_SERVICE_KEY", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SECRET_KEY"))
 	if err != nil {
 		log.Fatal(err)
+	}
+	ai, aiErr := newGeminiFromEnv(envValues)
+	if aiErr != nil {
+		log.Printf("banquiz: генерация ответов через ИИ отключена: %v", aiErr)
 	}
 
 	var web fs.FS
@@ -37,7 +46,7 @@ func main() {
 		web, _ = fs.Sub(embeddedWeb, "web")
 	}
 
-	a := &app{db: db, static: http.FileServer(http.FS(web))}
+	a := &app{db: db, static: http.FileServer(http.FS(web)), ai: ai}
 	srv := &http.Server{
 		Addr:              *addr,
 		Handler:           a.routes(),

@@ -11,6 +11,7 @@ const KINDS = [
   { code: 'choice', label: 'С вариантами', short: 'Варианты' },
   { code: 'number', label: 'С числом', short: 'Число' },
 ];
+const AI_BUTTON_TEXT = 'Придумать неверные ответы через ИИ';
 
 export function mountEditor(root, { api }) {
   const st = {
@@ -25,6 +26,7 @@ export function mountEditor(root, { api }) {
     prefilled: false, // темы новой карточки взяты из предыдущего вопроса
     filter: { q: '', topic: '', kind: '' },
     busy: false,
+    aiBusy: false,
     cardStatus: null, // {type: 'ok' | 'error', text}
     topicsStatus: null,
   };
@@ -309,9 +311,10 @@ export function mountEditor(root, { api }) {
 
   // ---------------------------------------------------------------- карточка
 
-  let dirtyBadge, revertBtn, statusBox, actionButtons;
+  let dirtyBadge, revertBtn, statusBox, actionButtons, aiButton;
 
   function renderCard() {
+    aiButton = null;
     if (st.selected == null) {
       fill(card,
         h('div', { class: 'card-empty' },
@@ -356,12 +359,21 @@ export function mountEditor(root, { api }) {
       h('span', { class: 'label' }, 'Текст вопроса'),
       h('textarea', { class: 'input', rows: 3, value: f.text, oninput: onText('text') }));
 
+    if (f.kind === 'choice') {
+      aiButton = h('button', {
+        type: 'button', class: 'btn ai-generate', onclick: generateWrongAnswers,
+        title: 'Нужны текст вопроса и правильный ответ',
+      }, AI_BUTTON_TEXT);
+    }
+
     const answers = f.kind === 'choice'
       ? h('div', { class: 'field answers' },
         h('label', { class: 'field tight' },
           h('span', { class: 'label' }, 'Правильный ответ'),
           h('input', { class: 'input correct', value: f.correct_answer, oninput: onText('correct_answer') })),
-        h('div', { class: 'label' }, 'Неверные ответы'),
+        h('div', { class: 'wrong-head' },
+          h('div', { class: 'label' }, 'Неверные ответы'),
+          aiButton),
         h('div', { class: 'wrongs' },
           [1, 2, 3].map((i) => h('input', {
             class: 'input wrong', value: f[`wrong_answer_${i}`], placeholder: `Неверный ответ ${i}`,
@@ -477,7 +489,52 @@ export function mountEditor(root, { api }) {
   function changed() {
     if (dirtyBadge) dirtyBadge.hidden = !isDirty();
     if (revertBtn) revertBtn.disabled = !isDirty() || st.busy;
+    syncAIButton();
     if (st.cardStatus && st.cardStatus.type === 'ok') setCardStatus(null);
+  }
+
+  function canGenerateWrongAnswers() {
+    return !!(st.form && st.form.kind === 'choice'
+      && st.form.text.trim() && st.form.correct_answer.trim());
+  }
+
+  function syncAIButton() {
+    if (!aiButton) return;
+    aiButton.disabled = st.busy || st.aiBusy || !canGenerateWrongAnswers();
+    aiButton.textContent = st.aiBusy ? 'ИИ придумывает ответы…' : AI_BUTTON_TEXT;
+    aiButton.setAttribute('aria-busy', String(st.aiBusy));
+  }
+
+  async function generateWrongAnswers() {
+    if (!canGenerateWrongAnswers() || st.busy || st.aiBusy) return;
+    const form = st.form;
+    const question = form.text.trim();
+    const correctAnswer = form.correct_answer.trim();
+    const unchanged = () => st.form === form && form.text.trim() === question
+      && form.correct_answer.trim() === correctAnswer;
+
+    st.aiBusy = true;
+    setBusy(true);
+    setCardStatus(null);
+    try {
+      const d = await api('POST', '/api/editor/generate-wrong-answers', {
+        text: question,
+        correct_answer: correctAnswer,
+      });
+      if (!d || !Array.isArray(d.answers) || d.answers.length !== 3
+        || d.answers.some((a) => typeof a !== 'string' || !a.trim())) {
+        throw new Error('ИИ вернул неожиданный ответ. Попробуйте ещё раз');
+      }
+      if (!unchanged()) return;
+      for (let i = 0; i < 3; i++) form[`wrong_answer_${i + 1}`] = d.answers[i].trim();
+      renderCard();
+      setCardStatus('ok', 'Неверные ответы добавлены. Проверьте их перед сохранением');
+    } catch (e) {
+      if (unchanged()) setCardStatus('error', e.message);
+    } finally {
+      st.aiBusy = false;
+      setBusy(false);
+    }
   }
 
   function statusEl(s) {
@@ -494,6 +551,7 @@ export function mountEditor(root, { api }) {
     st.busy = on;
     for (const b of actionButtons || []) b.disabled = on;
     card.classList.toggle('busy', on);
+    syncAIButton();
   }
 
   function revert() {

@@ -347,7 +347,8 @@ select.input { padding-right: 28px; }
 .hint { font-size: 13px; color: var(--muted); }
 .hint.accent { color: var(--accent-text); }
 
-.answers > .label { margin-top: 10px; }
+.wrong-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
+.btn.ai-generate { white-space: normal; text-align: left; }
 .wrongs { display: grid; gap: 8px; }
 .numbers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .numbers label { display: grid; gap: 6px; }
@@ -456,6 +457,7 @@ select.input { padding-right: 28px; }
 
 @media (max-width: 520px) {
   .numbers { grid-template-columns: 1fr; }
+  .wrong-head .btn { width: 100%; }
   .card-actions .btn { flex: 1 1 100%; }
   .card-actions .spacer { display: none; }
   .btn.big { font-size: 18px; }

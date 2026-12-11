@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 )
 
@@ -19,6 +20,7 @@ type rpcCaller interface {
 type app struct {
 	db     rpcCaller
 	static http.Handler
+	ai     answerGenerator
 }
 
 // API:
@@ -29,6 +31,7 @@ type app struct {
 //	DELETE /api/editor/topics/{id}
 //	POST   /api/editor/questions       вопрос        → сохранённый вопрос
 //	DELETE /api/editor/questions/{id}
+//	POST   /api/editor/generate-wrong-answers        → три неверных ответа от ИИ
 //
 // Запросы редактора несут ID устройства в заголовке X-Device-Id; право на редактирование
 // проверяет сама база (функции editor_* в sql/005_editor.sql).
@@ -40,6 +43,7 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("DELETE /api/editor/topics/{id}", a.deleteTopic)
 	mux.HandleFunc("POST /api/editor/questions", a.saveQuestion)
 	mux.HandleFunc("DELETE /api/editor/questions/{id}", a.deleteQuestion)
+	mux.HandleFunc("POST /api/editor/generate-wrong-answers", a.generateWrongAnswers)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "Нет такого запроса")
 	})
@@ -196,6 +200,44 @@ func (a *app) saveQuestion(w http.ResponseWriter, r *http.Request) {
 
 func (a *app) deleteQuestion(w http.ResponseWriter, r *http.Request) {
 	a.deleteByID(w, r, "editor_delete_question", "question_id")
+}
+
+func (a *app) generateWrongAnswers(w http.ResponseWriter, r *http.Request) {
+	dev, ok := deviceID(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Text          string `json:"text"`
+		CorrectAnswer string `json:"correct_answer"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	in.Text = strings.TrimSpace(in.Text)
+	in.CorrectAnswer = strings.TrimSpace(in.CorrectAnswer)
+	if in.Text == "" || in.CorrectAnswer == "" {
+		writeError(w, http.StatusBadRequest, "Введите текст вопроса и правильный ответ")
+		return
+	}
+	if _, err := a.db.rpc(r.Context(), "editor_list_difficulties", map[string]any{"device_id": dev}); err != nil {
+		writeDBError(w, "editor_list_difficulties", err)
+		return
+	}
+	if a.ai == nil {
+		writeError(w, http.StatusServiceUnavailable, "Генерация через ИИ не настроена на сервере")
+		return
+	}
+	answers, err := a.ai.generateWrongAnswers(r.Context(), in.Text, in.CorrectAnswer)
+	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			return
+		}
+		log.Printf("generate wrong answers: %v", err)
+		writeError(w, http.StatusBadGateway, "Не удалось придумать ответы через ИИ. Попробуйте ещё раз")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string][]string{"answers": answers})
 }
 
 func (a *app) deleteByID(w http.ResponseWriter, r *http.Request, fn, param string) {
