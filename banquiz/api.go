@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"regexp"
@@ -26,16 +27,17 @@ type app struct {
 // API:
 //
 //	POST   /api/login                  {device_id}  → {user_id, user_privileges, balance}
-//	GET    /api/editor                              → {difficulties, topics, questions}
+//	GET    /api/editor                              → {difficulties, topics, questions, limits}
 //	GET    /api/editor/game-plan                    → сколько вопросов каждого типа в партии
 //	POST   /api/editor/topics          тема          → сохранённая тема
 //	DELETE /api/editor/topics/{id}
 //	POST   /api/editor/questions       вопрос        → сохранённый вопрос
+//	POST   /api/editor/questions/import {questions}  → {questions}: все созданные вопросы
 //	DELETE /api/editor/questions/{id}
 //	POST   /api/editor/generate-wrong-answers        → три неверных ответа от ИИ
 //
 // Запросы редактора несут ID устройства в заголовке X-Device-Id; право на редактирование
-// проверяет сама база (функции editor_* в sql/005_editor.sql и sql/006_editor_stats.sql).
+// проверяет сама база (функции editor_* в sql/005–007).
 func (a *app) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/login", a.login)
@@ -44,6 +46,7 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("POST /api/editor/topics", a.saveTopic)
 	mux.HandleFunc("DELETE /api/editor/topics/{id}", a.deleteTopic)
 	mux.HandleFunc("POST /api/editor/questions", a.saveQuestion)
+	mux.HandleFunc("POST /api/editor/questions/import", a.importQuestions)
 	mux.HandleFunc("DELETE /api/editor/questions/{id}", a.deleteQuestion)
 	mux.HandleFunc("POST /api/editor/generate-wrong-answers", a.generateWrongAnswers)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
@@ -85,14 +88,15 @@ func deviceID(w http.ResponseWriter, r *http.Request) (string, bool) {
 	return id, true
 }
 
-// editorLoad отдаёт всё, что нужно редактору при открытии: сложности, темы и вопросы.
+// editorLoad отдаёт всё, что нужно редактору при открытии: сложности, темы, вопросы и
+// пределы длины текстов.
 func (a *app) editorLoad(w http.ResponseWriter, r *http.Request) {
 	dev, ok := deviceID(w, r)
 	if !ok {
 		return
 	}
-	fns := []string{"editor_list_difficulties", "editor_list_topics", "editor_list_questions"}
-	keys := []string{"difficulties", "topics", "questions"}
+	fns := []string{"editor_list_difficulties", "editor_list_topics", "editor_list_questions", "editor_get_limits"}
+	keys := []string{"difficulties", "topics", "questions", "limits"}
 	res := make([]json.RawMessage, len(fns))
 	errs := make([]error, len(fns))
 	var wg sync.WaitGroup
@@ -104,7 +108,7 @@ func (a *app) editorLoad(w http.ResponseWriter, r *http.Request) {
 		}(i, fn)
 	}
 	wg.Wait()
-	out := map[string]json.RawMessage{}
+	out := map[string]any{}
 	for i := range fns {
 		if errs[i] != nil {
 			writeDBError(w, fns[i], errs[i])
@@ -112,7 +116,46 @@ func (a *app) editorLoad(w http.ResponseWriter, r *http.Request) {
 		}
 		out[keys[i]] = res[i]
 	}
+	lim, err := parseLimits(res[3])
+	if err != nil {
+		log.Printf("editor_get_limits: %v", err)
+		writeError(w, http.StatusBadGateway, "Неожиданный ответ базы данных")
+		return
+	}
+	out["limits"] = lim
 	writeJSON(w, http.StatusOK, out)
+}
+
+// textLimits — сколько символов самое большее в тексте вопроса и в каждом варианте ответа
+// (banquiz.text_limits() в sql/007_limits_import.sql).
+type textLimits struct {
+	QuestionText int `json:"question_text"`
+	Answer       int `json:"answer"`
+}
+
+func parseLimits(data json.RawMessage) (textLimits, error) {
+	var rows []textLimits
+	if err := json.Unmarshal(data, &rows); err != nil || len(rows) != 1 || rows[0].QuestionText <= 0 || rows[0].Answer <= 0 {
+		return textLimits{}, fmt.Errorf("неожиданный ответ базы: %.300s", data)
+	}
+	return rows[0], nil
+}
+
+// loadLimits читает пределы длины и заодно проверяет право на редактирование: при ошибке
+// сам отвечает клиенту и возвращает false.
+func (a *app) loadLimits(w http.ResponseWriter, r *http.Request, dev string) (textLimits, bool) {
+	data, err := a.db.rpc(r.Context(), "editor_get_limits", map[string]any{"device_id": dev})
+	if err != nil {
+		writeDBError(w, "editor_get_limits", err)
+		return textLimits{}, false
+	}
+	lim, err := parseLimits(data)
+	if err != nil {
+		log.Printf("editor_get_limits: %v", err)
+		writeError(w, http.StatusBadGateway, "Неожиданный ответ базы данных")
+		return textLimits{}, false
+	}
+	return lim, true
 }
 
 // Ключи config: сколько вопросов каждого типа самое большее уходит на одну партию.
@@ -222,25 +265,18 @@ type questionInput struct {
 	MaxValue      *json.Number `json:"max_value"`
 }
 
-func (a *app) saveQuestion(w http.ResponseWriter, r *http.Request) {
-	dev, ok := deviceID(w, r)
-	if !ok {
-		return
+// questionArgs — поля вопроса с именами параметров editor_save_question (без device_id и
+// question_id). Те же имена ждёт editor_import_questions у каждого вопроса списка.
+func questionArgs(in questionInput) map[string]any {
+	topics := in.TopicIDs
+	if topics == nil {
+		topics = []int64{} // без тем уходит пустой массив, а не null
 	}
-	var in questionInput
-	if !readJSON(w, r, &in) {
-		return
-	}
-	if in.TopicIDs == nil {
-		in.TopicIDs = []int64{}
-	}
-	data, err := a.db.rpc(r.Context(), "editor_save_question", map[string]any{
-		"device_id":      dev,
-		"question_id":    in.ID,
+	return map[string]any{
 		"kind":           in.Kind,
 		"question_text":  in.Text,
 		"difficulty_id":  in.DifficultyID,
-		"topic_ids":      in.TopicIDs,
+		"topic_ids":      topics,
 		"explanation":    in.Explanation,
 		"is_active":      in.IsActive,
 		"correct_answer": in.CorrectAnswer,
@@ -250,12 +286,85 @@ func (a *app) saveQuestion(w http.ResponseWriter, r *http.Request) {
 		"answer":         in.Answer,
 		"min_value":      in.MinValue,
 		"max_value":      in.MaxValue,
-	})
+	}
+}
+
+func (a *app) saveQuestion(w http.ResponseWriter, r *http.Request) {
+	dev, ok := deviceID(w, r)
+	if !ok {
+		return
+	}
+	var in questionInput
+	if !readJSON(w, r, &in) {
+		return
+	}
+	args := questionArgs(in)
+	args["device_id"] = dev
+	args["question_id"] = in.ID
+	data, err := a.db.rpc(r.Context(), "editor_save_question", args)
 	if err != nil {
 		writeDBError(w, "editor_save_question", err)
 		return
 	}
 	writeFirstRow(w, "editor_save_question", data)
+}
+
+// Массовая загрузка за один раз: не больше вопросов (столько же пропускает
+// editor_import_questions) и не больше байт в запросе.
+const (
+	maxImportQuestions = 500
+	maxImportBody      = 4 << 20
+)
+
+// importQuestions создаёт вопросы из файла, загруженного в редакторе. Файл разбирает
+// страница: находит темы и сложность по названиям, отсеивает вопросы с ошибками и повторы и
+// присылает остальные в том же виде, что карточка вопроса, плюс no — номер вопроса в файле
+// (им подписана ошибка). Каждый вопрос заново проверяет база; сохраняются все или ни одного.
+func (a *app) importQuestions(w http.ResponseWriter, r *http.Request) {
+	dev, ok := deviceID(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Questions []struct {
+			questionInput
+			No *int `json:"no"`
+		} `json:"questions"`
+	}
+	if !readJSONLimit(w, r, &in, maxImportBody) {
+		return
+	}
+	if len(in.Questions) == 0 {
+		writeError(w, http.StatusBadRequest, "Нет вопросов для загрузки")
+		return
+	}
+	if len(in.Questions) > maxImportQuestions {
+		writeError(w, http.StatusBadRequest,
+			fmt.Sprintf("За один раз можно загрузить не больше %d вопросов, а прислано %d. Разделите файл на части",
+				maxImportQuestions, len(in.Questions)))
+		return
+	}
+	items := make([]map[string]any, len(in.Questions))
+	for i, q := range in.Questions {
+		items[i] = questionArgs(q.questionInput) // id не передаём: загрузка только создаёт вопросы
+		no := i + 1
+		if q.No != nil && *q.No > 0 {
+			no = *q.No
+		}
+		items[i]["no"] = no
+	}
+	data, err := a.db.rpc(r.Context(), "editor_import_questions", map[string]any{"device_id": dev, "questions": items})
+	if err != nil {
+		writeDBError(w, "editor_import_questions", err)
+		return
+	}
+	var rows []json.RawMessage
+	if err := json.Unmarshal(data, &rows); err != nil || len(rows) != len(items) {
+		log.Printf("editor_import_questions: неожиданный ответ базы (%d вопросов): %.300s", len(items), data)
+		writeError(w, http.StatusBadGateway, "Неожиданный ответ базы данных")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"questions": rows})
 }
 
 func (a *app) deleteQuestion(w http.ResponseWriter, r *http.Request) {
@@ -280,15 +389,16 @@ func (a *app) generateWrongAnswers(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Введите текст вопроса и правильный ответ")
 		return
 	}
-	if _, err := a.db.rpc(r.Context(), "editor_list_difficulties", map[string]any{"device_id": dev}); err != nil {
-		writeDBError(w, "editor_list_difficulties", err)
+	// пределы нужны ИИ (ответ не длиннее предела), а запрос заодно проверяет право
+	lim, ok := a.loadLimits(w, r, dev)
+	if !ok {
 		return
 	}
 	if a.ai == nil {
 		writeError(w, http.StatusServiceUnavailable, "Генерация через ИИ не настроена на сервере")
 		return
 	}
-	answers, err := a.ai.generateWrongAnswers(r.Context(), in.Text, in.CorrectAnswer)
+	answers, err := a.ai.generateWrongAnswers(r.Context(), in.Text, in.CorrectAnswer, lim.Answer)
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			return
@@ -320,8 +430,17 @@ func (a *app) deleteByID(w http.ResponseWriter, r *http.Request, fn, param strin
 // ---------------------------------------------------------------- ответы
 
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	return readJSONLimit(w, r, v, 64<<10)
+}
+
+func readJSONLimit(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			writeError(w, http.StatusRequestEntityTooLarge, "Слишком большой запрос: разделите его на части")
+			return false
+		}
 		writeError(w, http.StatusBadRequest, "Некорректный запрос")
 		return false
 	}
