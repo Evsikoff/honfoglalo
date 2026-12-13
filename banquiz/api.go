@@ -27,17 +27,19 @@ type app struct {
 // API:
 //
 //	POST   /api/login                  {device_id}  → {user_id, user_privileges, balance}
-//	GET    /api/editor                              → {difficulties, topics, questions, limits}
+//	GET    /api/editor                              → {difficulties, topics, subtopics, questions, limits}
 //	GET    /api/editor/game-plan                    → сколько вопросов каждого типа в партии
 //	POST   /api/editor/topics          тема          → сохранённая тема
-//	DELETE /api/editor/topics/{id}
+//	DELETE /api/editor/topics/{id}                  (вместе с её подтемами)
+//	POST   /api/editor/subtopics       подтема       → сохранённая подтема
+//	DELETE /api/editor/subtopics/{id}
 //	POST   /api/editor/questions       вопрос        → сохранённый вопрос
 //	POST   /api/editor/questions/import {questions}  → {questions}: все созданные вопросы
 //	DELETE /api/editor/questions/{id}
 //	POST   /api/editor/generate-wrong-answers        → три неверных ответа от ИИ
 //
 // Запросы редактора несут ID устройства в заголовке X-Device-Id; право на редактирование
-// проверяет сама база (функции editor_* в sql/005–007).
+// проверяет сама база (функции editor_* в sql/005–009).
 func (a *app) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/login", a.login)
@@ -45,6 +47,8 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("GET /api/editor/game-plan", a.gamePlan)
 	mux.HandleFunc("POST /api/editor/topics", a.saveTopic)
 	mux.HandleFunc("DELETE /api/editor/topics/{id}", a.deleteTopic)
+	mux.HandleFunc("POST /api/editor/subtopics", a.saveSubtopic)
+	mux.HandleFunc("DELETE /api/editor/subtopics/{id}", a.deleteSubtopic)
 	mux.HandleFunc("POST /api/editor/questions", a.saveQuestion)
 	mux.HandleFunc("POST /api/editor/questions/import", a.importQuestions)
 	mux.HandleFunc("DELETE /api/editor/questions/{id}", a.deleteQuestion)
@@ -88,15 +92,15 @@ func deviceID(w http.ResponseWriter, r *http.Request) (string, bool) {
 	return id, true
 }
 
-// editorLoad отдаёт всё, что нужно редактору при открытии: сложности, темы, вопросы и
-// пределы длины текстов.
+// editorLoad отдаёт всё, что нужно редактору при открытии: сложности, темы, подтемы,
+// вопросы и пределы длины текстов.
 func (a *app) editorLoad(w http.ResponseWriter, r *http.Request) {
 	dev, ok := deviceID(w, r)
 	if !ok {
 		return
 	}
-	fns := []string{"editor_list_difficulties", "editor_list_topics", "editor_list_questions", "editor_get_limits"}
-	keys := []string{"difficulties", "topics", "questions", "limits"}
+	fns := []string{"editor_list_difficulties", "editor_list_topics", "editor_list_subtopics", "editor_list_questions", "editor_get_limits"}
+	keys := []string{"difficulties", "topics", "subtopics", "questions", "limits"}
 	res := make([]json.RawMessage, len(fns))
 	errs := make([]error, len(fns))
 	var wg sync.WaitGroup
@@ -116,7 +120,7 @@ func (a *app) editorLoad(w http.ResponseWriter, r *http.Request) {
 		}
 		out[keys[i]] = res[i]
 	}
-	lim, err := parseLimits(res[3])
+	lim, err := parseLimits(res[4])
 	if err != nil {
 		log.Printf("editor_get_limits: %v", err)
 		writeError(w, http.StatusBadGateway, "Неожиданный ответ базы данных")
@@ -246,6 +250,40 @@ func (a *app) deleteTopic(w http.ResponseWriter, r *http.Request) {
 	a.deleteByID(w, r, "editor_delete_topic", "topic_id")
 }
 
+// saveSubtopic создаёт подтему в теме topic_id или, если есть id, меняет её название и
+// описание. Тему у существующей подтемы база не меняет: topic_id тогда не учитывается.
+func (a *app) saveSubtopic(w http.ResponseWriter, r *http.Request) {
+	dev, ok := deviceID(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		ID          *int64  `json:"id"`
+		TopicID     *int64  `json:"topic_id"`
+		Name        string  `json:"name"`
+		Description *string `json:"description"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	data, err := a.db.rpc(r.Context(), "editor_save_subtopic", map[string]any{
+		"device_id":            dev,
+		"subtopic_id":          in.ID,
+		"parent_topic_id":      in.TopicID,
+		"subtopic_name":        in.Name,
+		"subtopic_description": in.Description,
+	})
+	if err != nil {
+		writeDBError(w, "editor_save_subtopic", err)
+		return
+	}
+	writeFirstRow(w, "editor_save_subtopic", data)
+}
+
+func (a *app) deleteSubtopic(w http.ResponseWriter, r *http.Request) {
+	a.deleteByID(w, r, "editor_delete_subtopic", "subtopic_id")
+}
+
 // questionInput — карточка вопроса со страницы. Поля для другого типа вопроса не нужны и
 // приходят пустыми; что обязательно, проверяет функция базы.
 type questionInput struct {
@@ -254,6 +292,7 @@ type questionInput struct {
 	Text          string       `json:"text"`
 	DifficultyID  *int         `json:"difficulty_id"`
 	TopicIDs      []int64      `json:"topic_ids"`
+	SubtopicIDs   []int64      `json:"subtopic_ids"` // только подтемы тем из topic_ids
 	Explanation   *string      `json:"explanation"`
 	IsActive      *bool        `json:"is_active"`
 	CorrectAnswer *string      `json:"correct_answer"`
@@ -272,11 +311,14 @@ func questionArgs(in questionInput) map[string]any {
 	if topics == nil {
 		topics = []int64{} // без тем уходит пустой массив, а не null
 	}
+	// subtopic_ids, наоборот, уходит как есть: null — «подтемы не менять». Так страница,
+	// открытая до обновления сервера и о подтемах не знающая, не сотрёт их при сохранении
 	return map[string]any{
 		"kind":           in.Kind,
 		"question_text":  in.Text,
 		"difficulty_id":  in.DifficultyID,
 		"topic_ids":      topics,
+		"subtopic_ids":   in.SubtopicIDs,
 		"explanation":    in.Explanation,
 		"is_active":      in.IsActive,
 		"correct_answer": in.CorrectAnswer,

@@ -1,9 +1,11 @@
 // Редактор вопросов и тем.
 //
 // Вкладка «Вопросы»: слева список (поиск, фильтр по теме и типу), справа карточка вопроса.
-// Новый вопрос сразу получает темы предыдущего — того, который последним открывали или
-// сохраняли (при первом заходе — самого нового в списке).
-// Вкладка «Темы»: добавить, переименовать, удалить.
+// Новый вопрос сразу получает темы и подтемы предыдущего — того, который последним открывали
+// или сохраняли (при первом заходе — самого нового в списке).
+// Вкладка «Темы»: добавить, переименовать, удалить; у каждой темы — её подтемы.
+// Подтема принадлежит одной теме. У вопроса подтемы необязательны, и выбрать можно только
+// подтемы выбранных у него тем.
 // Вкладка «Загрузка из JSON»: скачать JSON-схему файла (с имеющимися темами) и загрузить по
 // ней сразу много вопросов.
 // Вкладка «Статистика»: настройки партии из config, на сколько партий хватит активных
@@ -25,18 +27,20 @@ export function mountEditor(root, { api }) {
   const st = {
     difficulties: [],
     topics: [],
+    subtopics: [], // подтемы всех тем: {id, topic_id, name, description, question_count}
     questions: [], // новые сверху
     tab: 'questions',
     selected: null, // null — ничего не открыто, 'new' — новый вопрос, число — id вопроса
     form: null, // карточка, которую редактируют
     saved: null, // та же карточка в сохранённом виде: по ней видно, есть ли изменения
-    prev: null, // предыдущий вопрос {text, topic_ids}: его темы получает новый вопрос
+    prev: null, // предыдущий вопрос: его темы и подтемы получает новый вопрос
     prefilled: false, // темы новой карточки взяты из предыдущего вопроса
-    filter: { q: '', topic: '', kind: '' },
+    filter: { q: '', topic: '', kind: '' }, // topic: '', 'none', id темы или 's' + id подтемы
     busy: false,
     aiBusy: false,
     cardStatus: null, // {type: 'ok' | 'error', text}
     topicsStatus: null,
+    openTopics: new Set(), // темы, у которых на вкладке «Темы» раскрыты подтемы
     plan: null, // настройки партии из config: {number: {key, value, per_game}, choice: {…}}
     planLoading: false,
     planError: null,
@@ -65,7 +69,7 @@ export function mountEditor(root, { api }) {
     oninput: (e) => { st.filter.q = e.target.value; renderItems(); },
   });
   const topicFilter = h('select', {
-    class: 'input', 'aria-label': 'Фильтр по теме',
+    class: 'input', 'aria-label': 'Фильтр по теме и подтеме',
     onchange: (e) => { st.filter.topic = e.target.value; renderItems(); },
   });
   const kindFilter = h('select', {
@@ -103,6 +107,7 @@ export function mountEditor(root, { api }) {
       const d = await api('GET', '/api/editor');
       st.difficulties = d.difficulties;
       st.topics = d.topics;
+      st.subtopics = d.subtopics;
       st.questions = d.questions.map(normalize);
       st.limits = d.limits || null;
       st.prev = st.questions[0] || null;
@@ -152,7 +157,7 @@ export function mountEditor(root, { api }) {
   // ---------------------------------------------------------------- данные
 
   function normalize(q) {
-    return { ...q, topic_ids: sortIds(q.topic_ids || []) };
+    return { ...q, topic_ids: sortIds(q.topic_ids || []), subtopic_ids: sortIds(q.subtopic_ids || []) };
   }
 
   function sortIds(ids) {
@@ -163,8 +168,22 @@ export function mountEditor(root, { api }) {
     return st.topics.find((t) => t.id === id);
   }
 
-  function topicNames(ids) {
-    return ids.map((id) => topicById(id)).filter(Boolean).map((t) => t.name);
+  function subtopicById(id) {
+    return st.subtopics.find((s) => s.id === id);
+  }
+
+  function subtopicsOf(topicId) {
+    return st.subtopics.filter((s) => s.topic_id === topicId);
+  }
+
+  // темы вопроса с его подтемами: ['IT (Сети, Основы)', 'HR']
+  function topicLabels(q) {
+    return q.topic_ids.map((id) => topicById(id)).filter(Boolean).map((t) => topicLabel(t.name,
+      subtopicsOf(t.id).filter((s) => q.subtopic_ids.includes(s.id)).map((s) => s.name)));
+  }
+
+  function topicLabel(name, subtopics) {
+    return subtopics.length ? `${name} (${subtopics.join(', ')})` : name;
   }
 
   function difficultyName(id) {
@@ -176,13 +195,17 @@ export function mountEditor(root, { api }) {
     for (const t of st.topics) {
       t.question_count = st.questions.filter((q) => q.topic_ids.includes(t.id)).length;
     }
+    for (const s of st.subtopics) {
+      s.question_count = st.questions.filter((q) => q.subtopic_ids.includes(s.id)).length;
+    }
   }
 
-  function upsertTopic(t) {
-    const i = st.topics.findIndex((x) => x.id === t.id);
-    if (i >= 0) st.topics[i] = t;
-    else st.topics.push(t);
-    st.topics.sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+  // добавить в список тем (или подтем) новую либо заменить сохранённую
+  function upsert(list, x) {
+    const i = list.findIndex((y) => y.id === x.id);
+    if (i >= 0) list[i] = x;
+    else list.push(x);
+    list.sort((a, b) => a.name.localeCompare(b.name, 'ru'));
   }
 
   function short(s, n = 60) {
@@ -197,8 +220,11 @@ export function mountEditor(root, { api }) {
     fill(topicFilter,
       h('option', { value: '' }, 'Все темы'),
       h('option', { value: 'none' }, 'Без темы'),
-      st.topics.map((t) => h('option', { value: String(t.id) }, t.name)));
-    const ok = keep === '' || keep === 'none' || topicById(Number(keep));
+      st.topics.map((t) => [
+        h('option', { value: String(t.id) }, t.name),
+        subtopicsOf(t.id).map((s) => h('option', { value: `s${s.id}` }, `\u00a0\u00a0– ${s.name}`)),
+      ]));
+    const ok = [...topicFilter.options].some((o) => o.value === keep); // тему могли удалить
     st.filter.topic = ok ? keep : '';
     topicFilter.value = st.filter.topic;
   }
@@ -210,8 +236,11 @@ export function mountEditor(root, { api }) {
   function matches(q) {
     const f = st.filter;
     if (f.kind && q.kind !== f.kind) return false;
-    if (f.topic === 'none' && q.topic_ids.length > 0) return false;
-    if (f.topic && f.topic !== 'none' && !q.topic_ids.includes(Number(f.topic))) return false;
+    if (f.topic === 'none') {
+      if (q.topic_ids.length > 0) return false;
+    } else if (f.topic.startsWith('s')) {
+      if (!q.subtopic_ids.includes(Number(f.topic.slice(1)))) return false;
+    } else if (f.topic && !q.topic_ids.includes(Number(f.topic))) return false;
     const needle = norm(f.q.trim());
     if (needle) {
       const hay = norm([q.text, q.correct_answer, q.wrong_answer_1, q.wrong_answer_2, q.wrong_answer_3, q.answer].join(' '));
@@ -237,7 +266,7 @@ export function mountEditor(root, { api }) {
 
   function itemEl(q) {
     const selected = st.selected === q.id;
-    const names = topicNames(q.topic_ids);
+    const names = topicLabels(q);
     return h('li', {},
       h('button', {
         class: 'qitem' + (selected ? ' selected' : '') + (q.is_active ? '' : ' inactive'),
@@ -270,6 +299,7 @@ export function mountEditor(root, { api }) {
       text: q.text,
       difficulty_id: q.difficulty_id,
       topic_ids: [...q.topic_ids],
+      subtopic_ids: [...q.subtopic_ids],
       explanation: q.explanation || '',
       is_active: q.is_active,
       correct_answer: s(q.correct_answer),
@@ -282,9 +312,10 @@ export function mountEditor(root, { api }) {
     };
   }
 
-  function blankForm(topicIds) {
+  function blankForm(topicIds, subtopicIds) {
     return {
-      id: null, kind: 'choice', text: '', difficulty_id: null, topic_ids: topicIds,
+      id: null, kind: 'choice', text: '', difficulty_id: null,
+      topic_ids: [...topicIds], subtopic_ids: [...subtopicIds],
       explanation: '', is_active: true,
       correct_answer: '', wrong_answer_1: '', wrong_answer_2: '', wrong_answer_3: '',
       answer: '', min_value: '', max_value: '',
@@ -312,9 +343,10 @@ export function mountEditor(root, { api }) {
   function openNew({ force = false } = {}) {
     if (!force && !canLeave()) return;
     const topics = st.prev ? st.prev.topic_ids.filter((id) => topicById(id)) : [];
+    const subtopics = st.prev ? st.prev.subtopic_ids.filter((id) => topics.includes(subtopicById(id)?.topic_id)) : [];
     st.selected = 'new';
-    st.form = blankForm(topics);
-    st.saved = blankForm([...topics]);
+    st.form = blankForm(topics, subtopics);
+    st.saved = blankForm(topics, subtopics);
     st.prefilled = topics.length > 0;
     st.cardStatus = null;
     renderItems();
@@ -338,7 +370,7 @@ export function mountEditor(root, { api }) {
 
   // ---------------------------------------------------------------- карточка
 
-  let dirtyBadge, revertBtn, statusBox, actionButtons, aiButton;
+  let dirtyBadge, revertBtn, statusBox, actionButtons, aiButton, subtopicsField;
 
   function renderCard() {
     aiButton = null;
@@ -437,9 +469,13 @@ export function mountEditor(root, { api }) {
         ? h('div', { class: 'chips' }, st.topics.map((t) => topicChip(t)))
         : h('div', { class: 'hint' }, 'Тем пока нет — добавьте первую'),
       st.prefilled && isNew && st.prev
-        ? h('div', { class: 'hint accent' }, `Темы взяты из предыдущего вопроса: «${short(st.prev.text)}»`)
+        ? h('div', { class: 'hint accent' },
+          `Темы${st.prev.subtopic_ids.length ? ' и подтемы' : ''} взяты из предыдущего вопроса: «${short(st.prev.text)}»`)
         : null,
       topicAdder());
+
+    subtopicsField = h('fieldset', { class: 'field' });
+    renderSubtopics();
 
     const explanation = h('label', { class: 'field' },
       h('span', { class: 'label' }, 'Пояснение к ответу ', h('span', { class: 'muted' }, '· необязательно')),
@@ -464,7 +500,7 @@ export function mountEditor(root, { api }) {
       ? h('div', { class: 'hint' }, 'На вопрос уже отвечали в партиях, поэтому удалить его нельзя. Чтобы он больше не попадался, снимите «Активен».')
       : null;
 
-    fill(card, head, kind, text, answers, difficulty, topics, explanation, active, actions, usedHint, statusBox);
+    fill(card, head, kind, text, answers, difficulty, topics, subtopicsField, explanation, active, actions, usedHint, statusBox);
     setBusy(st.busy);
   }
 
@@ -499,11 +535,101 @@ export function mountEditor(root, { api }) {
       onclick: () => {
         const on = !f.topic_ids.includes(t.id);
         f.topic_ids = on ? sortIds([...f.topic_ids, t.id]) : f.topic_ids.filter((id) => id !== t.id);
+        // без темы нет и её подтем
+        if (!on) f.subtopic_ids = f.subtopic_ids.filter((id) => subtopicById(id)?.topic_id !== t.id);
         chip.setAttribute('aria-pressed', String(on));
+        renderSubtopics();
         changed();
       },
     }, h('span', { class: 'chip-mark', 'aria-hidden': 'true' }), t.name);
     return chip;
+  }
+
+  // Подтемы выбранных тем, по группе на тему. Пока не выбрана ни одна тема, поля нет
+  function renderSubtopics() {
+    const topics = st.topics.filter((t) => st.form.topic_ids.includes(t.id));
+    subtopicsField.hidden = !topics.length;
+    fill(subtopicsField,
+      h('legend', {}, 'Подтемы ', h('span', { class: 'muted' }, '· необязательно, можно несколько')),
+      topics.map(subtopicGroup));
+  }
+
+  function subtopicGroup(t) {
+    return h('div', { class: 'subtopic-group', role: 'group', 'aria-label': `Подтемы темы «${t.name}»` },
+      h('span', { class: 'subtopic-topic' }, t.name),
+      h('div', { class: 'chips' }, subtopicsOf(t.id).map(subtopicChip), subtopicAdder(t)));
+  }
+
+  function subtopicChip(s) {
+    const f = st.form;
+    const chip = h('button', {
+      type: 'button', class: 'chip', 'aria-pressed': String(f.subtopic_ids.includes(s.id)), title: s.description,
+      onclick: () => {
+        const on = !f.subtopic_ids.includes(s.id);
+        f.subtopic_ids = on ? sortIds([...f.subtopic_ids, s.id]) : f.subtopic_ids.filter((id) => id !== s.id);
+        chip.setAttribute('aria-pressed', String(on));
+        changed();
+      },
+    }, h('span', { class: 'chip-mark', 'aria-hidden': 'true' }), s.name);
+    return chip;
+  }
+
+  // «+ подтема»: по нажатию открывает поле, создаёт подтему и сразу отмечает её у вопроса
+  function subtopicAdder(t) {
+    const f = st.form;
+    const label = `Новая подтема темы «${t.name}»`;
+    const open = h('button', {
+      type: 'button', class: 'chip add', 'data-add-subtopic': t.id, 'aria-label': label,
+      onclick: () => { open.hidden = true; box.hidden = false; input.focus(); },
+    }, '+ подтема');
+    const input = h('input', {
+      class: 'input', placeholder: 'Новая подтема', 'aria-label': label, maxlength: 200,
+      oninput: () => fill(error),
+      onkeydown: (e) => {
+        if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) {
+          e.preventDefault();
+          add();
+        } else if (e.key === 'Escape') {
+          close();
+        }
+      },
+    });
+    const btn = h('button', { type: 'button', class: 'btn', onclick: add }, 'Добавить');
+    const box = h('div', { class: 'chip-add', hidden: true }, input, btn,
+      h('button', { type: 'button', class: 'btn ghost', onclick: close }, 'Отмена'));
+    const error = h('div', { class: 'status-box', 'aria-live': 'polite' }); // рядом с полем: низ карточки может быть не виден
+
+    function close() {
+      input.value = '';
+      fill(error);
+      box.hidden = true;
+      open.hidden = false;
+      open.focus();
+    }
+
+    async function add() {
+      if (btn.disabled) return;
+      if (!input.value.trim()) {
+        input.focus();
+        return;
+      }
+      btn.disabled = true;
+      try {
+        const s = await api('POST', '/api/editor/subtopics', { topic_id: t.id, name: input.value });
+        upsert(st.subtopics, s);
+        renderTopicFilter();
+        if (st.form !== f) return; // пока создавали, открыли другой вопрос
+        if (f.topic_ids.includes(t.id)) f.subtopic_ids = sortIds([...f.subtopic_ids, s.id]);
+        renderSubtopics();
+        changed();
+        subtopicsField.querySelector(`[data-add-subtopic="${t.id}"]`)?.focus();
+      } catch (e) {
+        btn.disabled = false;
+        fill(error, statusEl({ type: 'error', text: e.message }));
+      }
+    }
+
+    return [open, box, error];
   }
 
   // «+ тема» прямо из карточки: создаёт тему и сразу отмечает её у вопроса
@@ -524,7 +650,7 @@ export function mountEditor(root, { api }) {
       btn.disabled = true;
       try {
         const t = await api('POST', '/api/editor/topics', { name: input.value });
-        upsertTopic(t);
+        upsert(st.topics, t);
         st.form.topic_ids = sortIds([...st.form.topic_ids, t.id]);
         st.cardStatus = null;
         renderTabs();
@@ -633,7 +759,8 @@ export function mountEditor(root, { api }) {
 
   function payload(f) {
     const p = {
-      id: f.id, kind: f.kind, text: f.text.trim(), difficulty_id: f.difficulty_id, topic_ids: f.topic_ids,
+      id: f.id, kind: f.kind, text: f.text.trim(), difficulty_id: f.difficulty_id,
+      topic_ids: f.topic_ids, subtopic_ids: f.subtopic_ids,
       explanation: f.explanation.trim() || null, is_active: f.is_active,
     };
     checkLength('Текст вопроса', p.text, st.limits?.question_text);
@@ -737,7 +864,7 @@ export function mountEditor(root, { api }) {
         addBtn.disabled = true;
         try {
           const t = await api('POST', '/api/editor/topics', { name: name.value, description: desc.value || null });
-          upsertTopic(t);
+          upsert(st.topics, t);
           st.topicsStatus = { type: 'ok', text: `Тема «${t.name}» добавлена` };
           renderTabs();
           renderBody();
@@ -750,62 +877,170 @@ export function mountEditor(root, { api }) {
 
     const rows = st.topics.map((t) => topicRow(t, say));
     return h('div', { class: 'panel topics' },
-      h('p', { class: 'muted' }, 'Темы помогают подбирать вопросы для партий. У вопроса может быть несколько тем.'),
+      h('p', { class: 'muted' }, 'Темы помогают подбирать вопросы для партий. У вопроса может быть несколько тем. ',
+        'Тему можно разбить на подтемы: указывать их у вопроса необязательно.'),
       form,
       status,
       h('ul', { class: 'topic-rows' }, rows.length ? rows : h('li', { class: 'empty' }, 'Тем пока нет')));
   }
 
   function topicRow(t, say) {
-    const name = h('input', { class: 'input', value: t.name, 'aria-label': 'Название темы', maxlength: 200, oninput: edited });
-    const desc = h('input', { class: 'input', value: t.description || '', placeholder: 'Описание', 'aria-label': 'Описание темы', oninput: edited });
-    const saveBtn = h('button', { class: 'btn', disabled: true, onclick: saveTopic }, 'Сохранить');
-    const delBtn = h('button', { class: 'btn danger ghost', onclick: deleteTopic }, 'Удалить');
+    return h('li', { class: 'topic-row' },
+      nameRow(t, {
+        of: 'темы',
+        say,
+        async save(fields) {
+          const saved = await api('POST', '/api/editor/topics', { id: t.id, ...fields });
+          upsert(st.topics, saved);
+          st.topicsStatus = { type: 'ok', text: `Тема «${saved.name}» сохранена` };
+          renderBody();
+        },
+        question() {
+          const n = t.question_count;
+          const subs = subtopicsOf(t.id).length;
+          return `Удалить тему «${t.name}»?`
+            + (subs ? ` Вместе с ней ${plural(subs, 'удалится', 'удалятся', 'удалятся')} ${subs} ${plural(subs, 'подтема', 'подтемы', 'подтем')}.` : '')
+            + (n ? ` Она отвяжется от ${n} ${plural(n, 'вопроса', 'вопросов', 'вопросов')}, сами вопросы останутся.` : '');
+        },
+        async remove() {
+          await api('DELETE', `/api/editor/topics/${t.id}`);
+          removeTopicLocally(t.id);
+          st.topicsStatus = { type: 'ok', text: `Тема «${t.name}» удалена` };
+          renderTabs();
+          renderBody();
+        },
+      }),
+      subtopicsPanel(t));
+  }
+
+  // Части строки, общие у темы и подтемы: название и описание, сколько вопросов,
+  // «Сохранить» и «Удалить». save({name, description}) и remove() сами обновляют страницу;
+  // если они не удались, строка показывает ошибку через say
+  function nameRow(x, { of, say, save, question, remove }) {
+    const name = h('input', { class: 'input', value: x.name, 'aria-label': `Название ${of}`, maxlength: 200, oninput: edited });
+    const desc = h('input', { class: 'input', value: x.description || '', placeholder: 'Описание', 'aria-label': `Описание ${of}`, oninput: edited });
+    const saveBtn = h('button', { class: 'btn', disabled: true, onclick: submit }, 'Сохранить');
+    const delBtn = h('button', { class: 'btn danger ghost', onclick: del }, 'Удалить');
     for (const input of [name, desc]) {
       input.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && !saveBtn.disabled) saveTopic();
+        if (e.key === 'Enter' && !saveBtn.disabled) submit();
       });
     }
 
     function edited() {
-      saveBtn.disabled = name.value === t.name && desc.value === (t.description || '');
+      saveBtn.disabled = name.value === x.name && desc.value === (x.description || '');
     }
 
-    async function saveTopic() {
+    async function submit() {
       saveBtn.disabled = true;
       try {
-        const saved = await api('POST', '/api/editor/topics', { id: t.id, name: name.value, description: desc.value || null });
-        upsertTopic(saved);
-        st.topicsStatus = { type: 'ok', text: `Тема «${saved.name}» сохранена` };
-        renderBody();
+        await save({ name: name.value, description: desc.value || null });
       } catch (e) {
         edited();
         say('error', e.message);
       }
     }
 
-    async function deleteTopic() {
-      const n = t.question_count;
-      const tail = n ? ` Она отвяжется от ${n} ${plural(n, 'вопроса', 'вопросов', 'вопросов')}, сами вопросы останутся.` : '';
-      if (!confirm(`Удалить тему «${t.name}»?${tail}`)) return;
+    async function del() {
+      if (!confirm(question())) return;
       delBtn.disabled = true;
       try {
-        await api('DELETE', `/api/editor/topics/${t.id}`);
-        removeTopicLocally(t.id);
-        st.topicsStatus = { type: 'ok', text: `Тема «${t.name}» удалена` };
-        renderTabs();
-        renderBody();
+        await remove();
       } catch (e) {
         delBtn.disabled = false;
         say('error', e.message);
       }
     }
 
-    return h('li', { class: 'topic-row' },
+    return [
       h('div', { class: 'topic-fields' }, name, desc),
-      h('span', { class: 'muted small topic-count' }, `${t.question_count} ${plural(t.question_count, 'вопрос', 'вопроса', 'вопросов')}`),
+      h('span', { class: 'muted small topic-count' }, `${x.question_count} ${plural(x.question_count, 'вопрос', 'вопроса', 'вопросов')}`),
       saveBtn,
-      delBtn);
+      delBtn,
+    ];
+  }
+
+  // Подтемы темы: раскрываются под её строкой. Обновляются отдельно от остальной вкладки,
+  // чтобы не пропали несохранённые правки в других строках
+  function subtopicsPanel(t) {
+    const panel = h('div', { class: 'subtopics', id: `subtopics-${t.id}`, hidden: !st.openTopics.has(t.id) });
+    const toggle = h('button', {
+      type: 'button', class: 'btn link subtopics-toggle', 'aria-controls': panel.id,
+      onclick: () => {
+        if (st.openTopics.has(t.id)) st.openTopics.delete(t.id);
+        else st.openTopics.add(t.id);
+        render();
+      },
+    });
+
+    // status: {type, text} — что показать под списком
+    function render(status = null) {
+      const subs = subtopicsOf(t.id);
+      const open = st.openTopics.has(t.id);
+      panel.hidden = !open;
+      toggle.setAttribute('aria-expanded', String(open));
+      fill(toggle, h('span', { class: 'arrow', 'aria-hidden': 'true' }, open ? '▾' : '▸'),
+        subs.length ? `Подтемы: ${subs.length}` : 'Добавить подтемы');
+
+      const statusBox = h('div', { class: 'status-box', 'aria-live': 'polite' }, statusEl(status));
+      const say = (type, text) => fill(statusBox, statusEl({ type, text }));
+      fill(panel,
+        subs.length ? h('ul', { class: 'topic-rows' }, subs.map((s) => subtopicRow(s, say, render))) : null,
+        addForm(say),
+        statusBox);
+    }
+
+    function addForm(say) {
+      const name = h('input', { class: 'input', placeholder: 'Название новой подтемы', 'aria-label': `Название новой подтемы темы «${t.name}»`, maxlength: 200 });
+      const desc = h('input', { class: 'input', placeholder: 'Описание (необязательно)', 'aria-label': 'Описание новой подтемы' });
+      const btn = h('button', { class: 'btn', type: 'submit' }, 'Добавить подтему');
+      return h('form', {
+        class: 'topic-add',
+        onsubmit: async (e) => {
+          e.preventDefault();
+          if (!name.value.trim()) {
+            name.focus();
+            return;
+          }
+          btn.disabled = true;
+          try {
+            const s = await api('POST', '/api/editor/subtopics', { topic_id: t.id, name: name.value, description: desc.value || null });
+            upsert(st.subtopics, s);
+            render({ type: 'ok', text: `Подтема «${s.name}» добавлена` });
+            panel.querySelector('.topic-add input').focus(); // можно сразу вводить следующую
+          } catch (err) {
+            btn.disabled = false;
+            say('error', err.message);
+          }
+        },
+      }, name, desc, btn);
+    }
+
+    render();
+    return [toggle, panel];
+  }
+
+  function subtopicRow(s, say, render) {
+    return h('li', { class: 'topic-row' },
+      nameRow(s, {
+        of: 'подтемы',
+        say,
+        async save(fields) {
+          const saved = await api('POST', '/api/editor/subtopics', { id: s.id, ...fields });
+          upsert(st.subtopics, saved);
+          render({ type: 'ok', text: `Подтема «${saved.name}» сохранена` });
+        },
+        question() {
+          const n = s.question_count;
+          return `Удалить подтему «${s.name}»?`
+            + (n ? ` Она отвяжется от ${n} ${plural(n, 'вопроса', 'вопросов', 'вопросов')}, сами вопросы и их темы останутся.` : '');
+        },
+        async remove() {
+          await api('DELETE', `/api/editor/subtopics/${s.id}`);
+          removeSubtopicsLocally(new Set([s.id]));
+          render({ type: 'ok', text: `Подтема «${s.name}» удалена` });
+        },
+      }));
   }
 
   // тема удалена в базе: убираем её отовсюду на странице
@@ -817,6 +1052,17 @@ export function mountEditor(root, { api }) {
     if (st.saved) st.saved.topic_ids = drop(st.saved.topic_ids);
     if (st.filter.topic === String(id)) st.filter.topic = '';
     st.statsOff.delete(id);
+    st.openTopics.delete(id);
+    removeSubtopicsLocally(new Set(subtopicsOf(id).map((s) => s.id))); // база удалила и их
+  }
+
+  // фильтр по удалённой подтеме сбросит renderTopicFilter
+  function removeSubtopicsLocally(ids) {
+    const drop = (list) => list.filter((x) => !ids.has(x));
+    st.subtopics = st.subtopics.filter((s) => !ids.has(s.id));
+    for (const x of [...st.questions, st.form, st.saved]) {
+      if (x) x.subtopic_ids = drop(x.subtopic_ids);
+    }
   }
 
   // ---------------------------------------------------------------- вкладка «Загрузка из JSON»
@@ -911,11 +1157,13 @@ export function mountEditor(root, { api }) {
 
   function renderImportInfo() {
     const n = st.topics.length;
+    const subs = st.subtopics.length;
     const lim = st.limits;
     const ready = n > 0 && !!lim;
     fill(impInfo,
       h('p', { class: 'muted' },
-        `В схеме — формат файла, ${fmt(n)} ${plural(n, 'имеющаяся тема', 'имеющиеся темы', 'имеющихся тем')}, `,
+        `В схеме — формат файла, ${fmt(n)} ${plural(n, 'имеющаяся тема', 'имеющиеся темы', 'имеющихся тем')}`,
+        subs ? ` и ${fmt(subs)} ${plural(subs, 'подтема', 'подтемы', 'подтем')}, ` : ', ',
         `сложности (${st.difficulties.map((d) => d.name).join(', ')})`,
         lim ? ` и пределы длины: текст вопроса — до ${lim.question_text} символов, вариант ответа — до ${lim.answer}` : '',
         `. За один раз можно загрузить до ${IMPORT_MAX_QUESTIONS} вопросов. `,
@@ -925,7 +1173,7 @@ export function mountEditor(root, { api }) {
   }
 
   function schemaText() {
-    const schema = buildImportSchema({ topics: st.topics, difficulties: st.difficulties, limits: st.limits });
+    const schema = buildImportSchema({ topics: st.topics, subtopics: st.subtopics, difficulties: st.difficulties, limits: st.limits });
     return JSON.stringify(schema, null, 2) + '\n';
   }
 
@@ -976,7 +1224,8 @@ export function mountEditor(root, { api }) {
     if (!impSource) return;
     st.imp.stale = false;
     st.imp.result = checkImport(impSource.value, {
-      topics: st.topics, difficulties: st.difficulties, limits: st.limits || {}, questions: st.questions,
+      topics: st.topics, subtopics: st.subtopics, difficulties: st.difficulties,
+      limits: st.limits || {}, questions: st.questions,
     });
     renderImportPreview();
     renderImportState();
@@ -1045,7 +1294,9 @@ export function mountEditor(root, { api }) {
         h('span', { class: `badge imp-${it.status}` }, IMPORT_STATUS[it.status])),
       h('div', { class: 'import-item-text' + (it.text ? '' : ' muted') }, it.text || 'Без текста'),
       answers.length ? h('div', { class: 'import-item-answers' }, answers) : null,
-      it.topicNames.length ? h('div', { class: 'muted small' }, `Темы: ${it.topicNames.join(', ')}`) : null,
+      it.topics.length
+        ? h('div', { class: 'muted small' }, `Темы: ${it.topics.map((t) => topicLabel(t.name, t.subtopics)).join(', ')}`)
+        : null,
       note ? h('div', { class: 'muted small' }, note) : null,
       it.status === 'error' ? h('ul', { class: 'import-errors' }, it.errors.map((e) => h('li', {}, e))) : null);
   }

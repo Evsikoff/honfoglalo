@@ -431,7 +431,16 @@ select.input { padding-right: 28px; }
 .chip[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
 .chip[aria-pressed="true"] .chip-mark::before { content: "✓ "; }
 
+.chip.add { border-style: dashed; color: var(--accent-text); }
+
 .chip-add { display: flex; gap: 8px; max-width: 420px; margin-top: 4px; }
+
+/* подтемы в карточке: слева тема, справа её подтемы */
+.subtopic-group { display: grid; grid-template-columns: minmax(0, 150px) minmax(0, 1fr); gap: 6px 12px; align-items: start; }
+.subtopic-group + .subtopic-group { margin-top: 4px; }
+.subtopic-topic { padding: 6px 0; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+.subtopic-group .chip-add { flex: 1 1 100%; margin-top: 0; }
+.subtopic-group .status-box { flex: 1 1 100%; }
 
 .check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .check input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
@@ -470,6 +479,22 @@ select.input { padding-right: 28px; }
 
 .topic-fields { display: grid; grid-template-columns: 1fr 1.4fr; gap: 8px; }
 .topic-count { min-width: 90px; text-align: right; }
+
+/* подтемы раскрываются под строкой темы */
+.subtopics-toggle { grid-column: 1 / -1; justify-self: start; font-size: 14px; }
+.subtopics-toggle .arrow { display: inline-block; width: 14px; }
+
+.subtopics {
+  display: grid;
+  gap: 12px;
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin: 0 0 8px 6px;
+  padding-left: 18px;
+  border-left: 2px solid var(--line);
+}
+
+.subtopics .topic-row:first-child { border-top: 0; padding-top: 0; }
 
 /* вкладка «Загрузка из JSON» */
 
@@ -645,6 +670,7 @@ select.input { padding-right: 28px; }
   .topic-row { grid-template-columns: 1fr auto; }
   .topic-fields { grid-column: 1 / -1; grid-template-columns: 1fr; }
   .topic-count { text-align: left; min-width: 0; grid-column: 1 / -1; }
+  .subtopics { margin-left: 0; padding-left: 12px; }
 
   .stat-tiles { grid-template-columns: 1fr 1fr; }
   .stat-tile.hero { grid-column: 1 / -1; }
@@ -654,6 +680,9 @@ select.input { padding-right: 28px; }
 
 @media (max-width: 520px) {
   .numbers { grid-template-columns: 1fr; }
+  .subtopic-group { grid-template-columns: 1fr; }
+  .subtopic-topic { padding: 0; }
+  .subtopic-group .chip-add { flex-wrap: wrap; }
   .wrong-head .btn { width: 100%; }
   .card-actions .btn { flex: 1 1 100%; }
   .card-actions .spacer { display: none; }
