@@ -1,0 +1,185 @@
+package main
+
+// Запросы командной игры «Снежный ком» (правила — team.go, партии — team_hub.go):
+//
+//	GET  /api/team/catalog                    → темы, подтемы и вопросы без текстов: для лобби
+//	POST /api/team/games          новая игра  → {id}
+//	GET  /api/team/games/{id}?v=N             → партия глазами игрока; с v ждёт перемен до 25 секунд
+//	POST /api/team/games/{id}/join {name}     → партия: игрок в команде
+//	POST /api/team/games/{id}/act  действие   → партия после действия
+//	GET  /api/team/leaderboard?game={id}      → как далеко докатили ком команды
+//
+// ID устройства — в заголовке X-Device-Id, как у остальных запросов; нужна привилегия «Играть».
+
+import (
+	"context"
+	"errors"
+	"log"
+	"net/http"
+	"strconv"
+)
+
+func (a *app) teamRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/team/catalog", a.teamCatalog)
+	mux.HandleFunc("POST /api/team/games", a.teamCreate)
+	mux.HandleFunc("GET /api/team/games/{id}", a.teamState)
+	mux.HandleFunc("POST /api/team/games/{id}/join", a.teamJoin)
+	mux.HandleFunc("POST /api/team/games/{id}/act", a.teamAct)
+	mux.HandleFunc("GET /api/team/leaderboard", a.teamBoard)
+}
+
+// teamPlayer проверяет устройство и право «Играть»; при ошибке сам отвечает клиенту.
+func (a *app) teamPlayer(w http.ResponseWriter, r *http.Request) (teamUser, bool) {
+	if a.team == nil {
+		writeError(w, http.StatusServiceUnavailable, "Игра не настроена на сервере")
+		return teamUser{}, false
+	}
+	dev, ok := deviceID(w, r)
+	if !ok {
+		return teamUser{}, false
+	}
+	u, err := a.team.user(r.Context(), dev)
+	if err != nil {
+		writeTeamError(w, "user_auto_login", err)
+		return teamUser{}, false
+	}
+	if !u.CanPlay {
+		writeError(w, http.StatusForbidden, "Нет права «Играть»")
+		return teamUser{}, false
+	}
+	return u, true
+}
+
+func writeTeamError(w http.ResponseWriter, what string, err error) {
+	var te *teamError
+	switch {
+	case errors.As(err, &te):
+		writeError(w, te.status, te.msg)
+	case errors.Is(err, errGameNotFound):
+		writeError(w, http.StatusNotFound, "Игра не найдена. Проверьте ссылку")
+	case errors.Is(err, context.Canceled):
+	default:
+		writeDBError(w, what, err)
+	}
+}
+
+type catalogQuestionView struct {
+	ID    int64         `json:"id"`
+	Kind  string        `json:"kind"`
+	Hard  bool          `json:"hard,omitempty"`
+	Links []catalogLink `json:"links"`
+}
+
+func (a *app) teamCatalog(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.teamPlayer(w, r); !ok {
+		return
+	}
+	c, err := a.team.catalog(r.Context())
+	if err != nil {
+		writeTeamError(w, "team catalog", err)
+		return
+	}
+	qs := make([]catalogQuestionView, 0, len(c.Questions))
+	for _, q := range c.Questions {
+		links := q.Links
+		if links == nil {
+			links = []catalogLink{}
+		}
+		qs = append(qs, catalogQuestionView{ID: q.ID, Kind: q.Kind, Hard: q.Hard, Links: links})
+	}
+	topics := c.Topics
+	if topics == nil {
+		topics = []catalogTopic{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"topics":    topics,
+		"questions": qs,
+		"need": map[string]int{
+			"choice": teamNeedChoice, "easy": teamNeedEasy, "hard": teamNeedHard, "number": teamNeedNumber,
+		},
+		"min_size": teamMinSize,
+		"max_size": teamMaxSize,
+		"limits":   map[string]int{"team_name": teamNameMax, "player_name": playerNameMax},
+	})
+}
+
+func (a *app) teamCreate(w http.ResponseWriter, r *http.Request) {
+	u, ok := a.teamPlayer(w, r)
+	if !ok {
+		return
+	}
+	var in teamCreateInput
+	if !readJSON(w, r, &in) {
+		return
+	}
+	id, err := a.team.create(r.Context(), u, in)
+	if err != nil {
+		writeTeamError(w, "team create", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"id": id})
+}
+
+func (a *app) teamState(w http.ResponseWriter, r *http.Request) {
+	u, ok := a.teamPlayer(w, r)
+	if !ok {
+		return
+	}
+	since, err := strconv.ParseInt(r.URL.Query().Get("v"), 10, 64)
+	wait := err == nil
+	v, err := a.team.state(r.Context(), r.PathValue("id"), u, since, wait)
+	if err != nil {
+		writeTeamError(w, "team state", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+func (a *app) teamJoin(w http.ResponseWriter, r *http.Request) {
+	u, ok := a.teamPlayer(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Name string `json:"name"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	v, err := a.team.join(r.Context(), r.PathValue("id"), u, in.Name)
+	if err != nil {
+		writeTeamError(w, "team join", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+func (a *app) teamAct(w http.ResponseWriter, r *http.Request) {
+	u, ok := a.teamPlayer(w, r)
+	if !ok {
+		return
+	}
+	var in teamAction
+	if !readJSON(w, r, &in) {
+		return
+	}
+	v, err := a.team.act(r.Context(), r.PathValue("id"), u, in)
+	if err != nil {
+		writeTeamError(w, "team act", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+func (a *app) teamBoard(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.teamPlayer(w, r); !ok {
+		return
+	}
+	rows, err := a.team.board(r.Context(), r.URL.Query().Get("game"), 20)
+	if err != nil {
+		log.Printf("team board: %v", err)
+		writeTeamError(w, "team board", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"teams": rows})
+}

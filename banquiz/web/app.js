@@ -4,6 +4,7 @@
 
 import { h, fill } from './dom.js';
 import { mountEditor } from './editor.js';
+import { mountLobby, mountTeamGame } from './team.js';
 
 // ------------------------------------------------------------------ устройство и API
 
@@ -65,7 +66,7 @@ export async function api(method, path, body) {
 
 // Порядок здесь — порядок кнопок в меню
 const SECTIONS = [
-  { code: 'play', label: 'ИГРАТЬ', hash: '#/play', title: 'Игра', render: renderPlay },
+  { code: 'play', label: 'ИГРАТЬ', hash: '#/play', title: 'Снежный ком', render: renderPlay },
   { code: 'manage_content', label: 'РЕДАКТИРОВАТЬ ВОПРОСЫ', hash: '#/editor', title: 'Редактор вопросов', render: renderEditor },
 ];
 
@@ -75,7 +76,7 @@ const balanceBox = document.getElementById('balance-box');
 const balanceEl = document.getElementById('balance');
 
 let user = null;
-let current = null; // открытый раздел: {canLeave(), isDirty()}
+let current = null; // открытый раздел: {canLeave(), isDirty(), destroy()}
 let currentHash = null;
 
 boot();
@@ -125,6 +126,12 @@ function route() {
   const hash = location.hash || '#/';
   const sections = available();
   const section = sections.find((s) => s.hash === hash);
+  // игра по секретной ссылке: #/team/<id>
+  const game = /^#\/team\/([0-9a-f-]{36})$/.exec(hash);
+  if (game && sections.some((s) => s.code === 'play')) {
+    show(hash, 'Снежный ком', (root) => mountTeamGame(root, { api, id: game[1] }));
+    return;
+  }
   if (section) {
     show(hash, section.title, section.render);
     return;
@@ -143,6 +150,7 @@ function route() {
 }
 
 function show(hash, title, render) {
+  if (current && current.destroy) current.destroy();
   currentHash = hash;
   current = render(view) || null;
   menuLink.hidden = !(hasMenu() && hash !== '#/');
@@ -159,11 +167,7 @@ function renderMenu(root) {
 }
 
 function renderPlay(root) {
-  fill(root,
-    h('section', { class: 'panel narrow center' },
-      h('h1', {}, 'Игра'),
-      h('p', { class: 'muted' }, 'Здесь скоро появится сама игра: карта, вопросы и соперники.'),
-      hasMenu() ? h('a', { class: 'btn', href: '#/' }, 'В меню') : null));
+  return mountLobby(root, { api });
 }
 
 function renderEditor(root) {

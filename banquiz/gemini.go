@@ -152,22 +152,49 @@ func (g *gemini) generateWrongAnswers(ctx context.Context, question, correctAnsw
 
 Верни только JSON-массив ровно из трёх строк. Вопрос и правильный ответ переданы ниже в JSON:
 ` + string(input)
+	text, err := g.generateJSON(ctx, prompt, nil)
+	if err != nil {
+		return nil, err
+	}
+	return parseWrongAnswers(text, correctAnswer)
+}
+
+// geminiHTTPError — Gemini API (или прокси перед ним) ответил ошибкой.
+type geminiHTTPError struct {
+	Status  int
+	Message string
+}
+
+func (e *geminiHTTPError) Error() string {
+	if e.Message == "" {
+		return fmt.Sprintf("Gemini API: HTTP %d", e.Status)
+	}
+	return fmt.Sprintf("Gemini API: HTTP %d: %.300s", e.Status, e.Message)
+}
+
+// generateJSON отправляет один запрос и возвращает текст ответа, который должен быть JSON.
+// schema — схема ответа (responseSchema Gemini API) или nil.
+func (g *gemini) generateJSON(ctx context.Context, prompt string, schema map[string]any) (string, error) {
+	generation := map[string]any{
+		"responseMimeType": "application/json",
+		"maxOutputTokens":  8192,
+		"thinkingConfig": map[string]string{
+			"thinkingLevel": "HIGH",
+		},
+	}
+	if schema != nil {
+		generation["responseSchema"] = schema
+	}
 	payload := map[string]any{
 		"contents": []any{map[string]any{
 			"role":  "user",
 			"parts": []any{map[string]string{"text": prompt}},
 		}},
-		"generationConfig": map[string]any{
-			"responseMimeType": "application/json",
-			"maxOutputTokens":  8192,
-			"thinkingConfig": map[string]string{
-				"thinkingLevel": "HIGH",
-			},
-		},
+		"generationConfig": generation,
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	endpoint := *g.endpoint
 	if g.keyParam != "" {
@@ -177,7 +204,7 @@ func (g *gemini) generateWrongAnswers(ctx context.Context, question, correctAnsw
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.String(), bytes.NewReader(body))
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
@@ -192,12 +219,12 @@ func (g *gemini) generateWrongAnswers(ctx context.Context, question, correctAnsw
 		if errors.As(err, &urlErr) {
 			err = urlErr.Err
 		}
-		return nil, fmt.Errorf("запрос к Gemini через %s: %w", g.endpoint.Host, err)
+		return "", fmt.Errorf("запрос к Gemini через %s: %w", g.endpoint.Host, err)
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
-		return nil, fmt.Errorf("чтение ответа Gemini: %w", err)
+		return "", fmt.Errorf("чтение ответа Gemini: %w", err)
 	}
 	if resp.StatusCode >= 300 {
 		var apiError struct {
@@ -206,10 +233,7 @@ func (g *gemini) generateWrongAnswers(ctx context.Context, question, correctAnsw
 			} `json:"error"`
 		}
 		json.Unmarshal(data, &apiError)
-		if msg := strings.TrimSpace(apiError.Error.Message); msg != "" {
-			return nil, fmt.Errorf("Gemini API: HTTP %d: %.300s", resp.StatusCode, msg)
-		}
-		return nil, fmt.Errorf("Gemini API: HTTP %d", resp.StatusCode)
+		return "", &geminiHTTPError{Status: resp.StatusCode, Message: strings.TrimSpace(apiError.Error.Message)}
 	}
 
 	var out struct {
@@ -223,7 +247,7 @@ func (g *gemini) generateWrongAnswers(ctx context.Context, question, correctAnsw
 		} `json:"candidates"`
 	}
 	if err := json.Unmarshal(data, &out); err != nil {
-		return nil, errors.New("неожиданный ответ Gemini API")
+		return "", errors.New("неожиданный ответ Gemini API")
 	}
 	for _, candidate := range out.Candidates {
 		var parts []string
@@ -233,13 +257,14 @@ func (g *gemini) generateWrongAnswers(ctx context.Context, question, correctAnsw
 			}
 		}
 		if len(parts) > 0 {
-			return parseWrongAnswers(strings.Join(parts, "\n"), correctAnswer)
+			return stripFence(strings.Join(parts, "\n")), nil
 		}
 	}
-	return nil, errors.New("Gemini не вернул текст ответа")
+	return "", errors.New("Gemini не вернул текст ответа")
 }
 
-func parseWrongAnswers(text, correctAnswer string) ([]string, error) {
+// stripFence убирает обёртку ```json … ```, в которую модель иногда заворачивает ответ.
+func stripFence(text string) string {
 	text = strings.TrimSpace(text)
 	if strings.HasPrefix(text, "```") && strings.HasSuffix(text, "```") {
 		lines := strings.Split(text, "\n")
@@ -247,6 +272,11 @@ func parseWrongAnswers(text, correctAnswer string) ([]string, error) {
 			text = strings.Join(lines[1:len(lines)-1], "\n")
 		}
 	}
+	return text
+}
+
+func parseWrongAnswers(text, correctAnswer string) ([]string, error) {
+	text = stripFence(text)
 	var answers []string
 	if err := json.Unmarshal([]byte(text), &answers); err != nil {
 		var object struct {

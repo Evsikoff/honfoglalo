@@ -58,9 +58,19 @@ func (s *supabase) rpc(ctx context.Context, fn string, args any) (json.RawMessag
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.base+"/rpc/"+fn, bytes.NewReader(body))
+	return s.request(ctx, http.MethodPost, "rpc/"+fn, body, "")
+}
+
+// request отправляет запрос к REST API. path — «rpc/<функция>» или «<таблица>?<условия>»,
+// prefer — заголовок Prefer (пусто — без него). Ответ может быть пустым (Prefer: return=minimal).
+func (s *supabase) request(ctx context.Context, method, path string, body []byte, prefer string) (json.RawMessage, error) {
+	name, _, _ := strings.Cut(path, "?") // для текста ошибок
+	req, err := http.NewRequestWithContext(ctx, method, s.base+"/"+path, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
+	}
+	if prefer != "" {
+		req.Header.Set("Prefer", prefer)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
@@ -72,12 +82,12 @@ func (s *supabase) rpc(ctx context.Context, fn string, args any) (json.RawMessag
 	}
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("supabase %s: %w", fn, err)
+		return nil, fmt.Errorf("supabase %s: %w", name, err)
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 	if err != nil {
-		return nil, fmt.Errorf("supabase %s: %w", fn, err)
+		return nil, fmt.Errorf("supabase %s: %w", name, err)
 	}
 	if resp.StatusCode >= 300 {
 		var e dbError
@@ -85,7 +95,7 @@ func (s *supabase) rpc(ctx context.Context, fn string, args any) (json.RawMessag
 			e.Status = resp.StatusCode
 			return nil, &e
 		}
-		return nil, fmt.Errorf("supabase %s: HTTP %d: %.300s", fn, resp.StatusCode, data)
+		return nil, fmt.Errorf("supabase %s: HTTP %d: %.300s", name, resp.StatusCode, data)
 	}
 	return data, nil
 }

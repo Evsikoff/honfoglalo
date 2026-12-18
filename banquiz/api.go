@@ -22,6 +22,7 @@ type app struct {
 	db     rpcCaller
 	static http.Handler
 	ai     answerGenerator
+	team   *teamHub // командная игра «Снежный ком» (team_*.go)
 }
 
 // API:
@@ -37,6 +38,7 @@ type app struct {
 //	POST   /api/editor/questions/import {questions}  → {questions}: все созданные вопросы
 //	DELETE /api/editor/questions/{id}
 //	POST   /api/editor/generate-wrong-answers        → три неверных ответа от ИИ
+//	       /api/team/...                            командная игра, см. team_api.go
 //
 // Запросы редактора несут ID устройства в заголовке X-Device-Id; право на редактирование
 // проверяет сама база (функции editor_* в sql/005–009).
@@ -53,6 +55,7 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("POST /api/editor/questions/import", a.importQuestions)
 	mux.HandleFunc("DELETE /api/editor/questions/{id}", a.deleteQuestion)
 	mux.HandleFunc("POST /api/editor/generate-wrong-answers", a.generateWrongAnswers)
+	a.teamRoutes(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "Нет такого запроса")
 	})
