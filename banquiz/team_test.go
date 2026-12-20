@@ -3,11 +3,13 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -154,10 +156,11 @@ func TestTeamGameFullRun(t *testing.T) {
 	}
 	mustAct(t, g, team[1], teamAction{Type: "next"}, now, rng)
 
-	// раунд 2: все отвечают правильно; пока ответили не все, раунд идёт
+	// раунд 2: все отвечают правильно; пока ответили не все, раунд идёт.
+	// Последний ответ закрывает раунд, поэтому идёт с подтверждением
 	q = g.round().Questions[0]
 	for i, m := range team {
-		mustAct(t, g, m, teamAction{Type: "answer", Option: q.Correct}, now, rng)
+		mustAct(t, g, m, teamAction{Type: "answer", Option: q.Correct, Confirm: i == len(team)-1}, now, rng)
 		if i < len(team)-1 && g.Phase != phaseTask {
 			t.Fatalf("раунд 2 закончился, когда ответили %d из %d", i+1, len(team))
 		}
@@ -271,7 +274,7 @@ func TestTeamRoundFailuresAndRoles(t *testing.T) {
 	for _, m := range team[:3] {
 		mustAct(t, g, m, teamAction{Type: "answer", Option: q.Correct}, now, rng)
 	}
-	mustAct(t, g, team[3], teamAction{Type: "answer", Option: (q.Correct + 1) % 4}, now, rng)
+	mustAct(t, g, team[3], teamAction{Type: "answer", Option: (q.Correct + 1) % 4, Confirm: true}, now, rng)
 	if o := g.round().Outcome; g.Phase != phaseResult || o.Success || !strings.Contains(o.Reason, "Игрок 4") {
 		t.Fatalf("раунд 2 с ошибкой: %s %+v", g.Phase, o)
 	}
@@ -317,6 +320,138 @@ func TestTeamRoundFailuresAndRoles(t *testing.T) {
 }
 
 // Пристрелка ждёт всех; если ждали только ушедшего, его удаление завершает её.
+// У вопросов партии есть темы с подтемами: в задании, в пристрелке и в разборе после раунда.
+func TestQuestionTopics(t *testing.T) {
+	c := testCatalog(0, 0, 0)
+	q := catalogQuestion{Links: []catalogLink{{Topic: 2, Subtopics: []int64{}}, {Topic: 1, Subtopics: []int64{11}}}}
+	got := c.topicTags(&q)
+	want := []topicTag{{Name: "Банк", Subtopics: []string{"Кредиты"}}, {Name: "IT"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("темы вопроса: %+v, ждали %+v", got, want)
+	}
+
+	g, rng, now := newTestGame(t, 4)
+	for _, r := range g.Rounds {
+		for _, rq := range append(slices.Clone(r.Questions), r.Calibration) {
+			if len(rq.Topics) == 0 {
+				t.Fatalf("раунд %d: у вопроса %d нет тем", r.No, rq.ID)
+			}
+		}
+	}
+	capt := g.Members[0]
+	r := g.round()
+	if v := g.view(capt, now); !reflect.DeepEqual(v.Task.Questions[0].Topics, r.Questions[0].Topics) {
+		t.Fatalf("темы в задании: %+v", v.Task.Questions[0].Topics)
+	}
+	mustAct(t, g, capt, teamAction{Type: "answer", Option: r.Questions[0].Correct}, now, rng)
+	if v := g.view(capt, now); !reflect.DeepEqual(v.Calibration.Topics, r.Calibration.Topics) {
+		t.Fatalf("темы в пристрелке: %+v", v.Calibration.Topics)
+	}
+	calibrate(t, g, now, rng)
+	v := g.view(capt, now)
+	if !reflect.DeepEqual(v.Result.Questions[0].Topics, r.Questions[0].Topics) || !reflect.DeepEqual(v.Result.Number.Topics, r.Calibration.Topics) {
+		t.Fatalf("темы в разборе: %+v / %+v", v.Result.Questions[0].Topics, v.Result.Number.Topics)
+	}
+
+	// раунд 3: темы видит тот, кому достался текст вопроса, а не те, у кого варианты
+	team := []*teamMember{capt}
+	for i := 2; i <= 4; i++ {
+		m, _ := g.join(teamUser{ID: fmt.Sprintf("u%d", i)}, fmt.Sprintf("Игрок %d", i), now)
+		team = append(team, m)
+	}
+	mustAct(t, g, capt, teamAction{Type: "next"}, now, rng)
+	for i, m := range team {
+		mustAct(t, g, m, teamAction{Type: "answer", Option: g.round().Questions[0].Correct, Confirm: i == len(team)-1}, now, rng)
+	}
+	calibrate(t, g, now, rng)
+	mustAct(t, g, capt, teamAction{Type: "next"}, now, rng)
+	r = g.round()
+	for _, m := range team {
+		tv := g.view(m, now).Task
+		if tv.PartKind == "question" && !reflect.DeepEqual(tv.PartTopics, r.Questions[0].Topics) || tv.PartKind == "option" && tv.PartTopics != nil {
+			t.Fatalf("раунд 3, %s (%s): темы %+v", m.Name, tv.PartKind, tv.PartTopics)
+		}
+	}
+}
+
+// В раунде 2 все видят, кто как ответил, но не правильный вариант; последний ответ сервер
+// принимает только с подтверждением, а последнему отвечающему об этом сообщает.
+func TestRound2VotesAndLastAnswer(t *testing.T) {
+	g, rng, now := newTestGame(t, 4)
+	capt := g.Members[0]
+	mustAct(t, g, capt, teamAction{Type: "answer", Option: g.round().Questions[0].Correct}, now, rng)
+	calibrate(t, g, now, rng)
+	team := []*teamMember{capt}
+	for i := 2; i <= 4; i++ {
+		m, err := g.join(teamUser{ID: fmt.Sprintf("u%d", i)}, fmt.Sprintf("Игрок %d", i), now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		team = append(team, m)
+	}
+	mustAct(t, g, capt, teamAction{Type: "next"}, now, rng)
+	q := g.round().Questions[0]
+	wrong := (q.Correct + 1) % 4
+
+	task := func(m *teamMember) *taskView {
+		t.Helper()
+		v := g.view(m, now)
+		if v.Task == nil || len(v.Task.Questions) != 1 {
+			t.Fatalf("%s: нет задания раунда 2: %+v", m.Name, v.Task)
+		}
+		return v.Task
+	}
+
+	// капитан ответил неверно — остальные видят его выбор
+	mustAct(t, g, capt, teamAction{Type: "answer", Option: wrong}, now, rng)
+	tv := task(team[1])
+	votes := tv.Questions[0].Votes
+	if len(votes) != 4 || !slices.Equal(votes[wrong], []int{capt.ID}) || tv.Questions[0].My != nil || tv.Final {
+		t.Fatalf("голоса после ответа капитана: %+v", tv)
+	}
+	data, _ := json.Marshal(g.view(team[1], now))
+	if strings.Contains(string(data), "correct") {
+		t.Fatalf("в задании раунда 2 виден правильный ответ: %s", data)
+	}
+
+	// двое отвечают — четвёртый последний: ему сообщают, остальным — нет
+	mustAct(t, g, team[1], teamAction{Type: "answer", Option: q.Correct}, now, rng)
+	mustAct(t, g, team[2], teamAction{Type: "answer", Option: q.Correct}, now, rng)
+	if !task(team[3]).Final || task(capt).Final || task(team[1]).Final {
+		t.Fatal("последним отвечающим должен быть только четвёртый")
+	}
+	// без подтверждения его ответ не принимается
+	err := g.act(team[3], teamAction{Type: "answer", Option: q.Correct}, now, rng)
+	var te *teamError
+	if !errors.As(err, &te) || te.status != http.StatusConflict || !strings.Contains(te.msg, "последним") {
+		t.Fatalf("последний ответ без подтверждения: %v", err)
+	}
+	if g.Phase != phaseTask || g.round().answeredAll(team[3].ID) {
+		t.Fatalf("ответ без подтверждения записан: фаза %s", g.Phase)
+	}
+	// уже ответившие меняют ответ без подтверждения: раунд от этого не закрывается
+	mustAct(t, g, capt, teamAction{Type: "answer", Option: q.Correct}, now, rng)
+	if g.Phase != phaseTask || !slices.Equal(task(team[3]).Questions[0].Votes[q.Correct], []int{capt.ID, team[1].ID, team[2].ID}) {
+		t.Fatalf("смена ответа капитана: фаза %s", g.Phase)
+	}
+	// пришёл пятый — четвёртый больше не последний и отвечает без подтверждения
+	fifth, err := g.join(teamUser{ID: "u5"}, "Игрок 5", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task(team[3]).Final || task(fifth).Final {
+		t.Fatal("при двух неответивших последнего нет")
+	}
+	mustAct(t, g, team[3], teamAction{Type: "answer", Option: q.Correct}, now, rng)
+	if !task(fifth).Final {
+		t.Fatal("пятый теперь последний")
+	}
+	mustAct(t, g, fifth, teamAction{Type: "answer", Option: q.Correct, Confirm: true}, now, rng)
+	if g.Phase != phaseCalibration || !g.round().Outcome.Success {
+		t.Fatalf("раунд 2 после подтверждённого последнего ответа: фаза %s", g.Phase)
+	}
+}
+
 func TestRemoveFinishesCalibration(t *testing.T) {
 	g, rng, now := newTestGame(t, 4)
 	capt := g.Members[0]
@@ -442,11 +577,41 @@ func (f *fakeTeamBackend) teamLogin(_ context.Context, device string) (teamUser,
 	return teamUser{ID: "user-" + device, CanPlay: !strings.HasPrefix(device, "noplay")}, nil
 }
 func (f *fakeTeamBackend) teamCatalog(context.Context) (*teamCatalog, error) { return f.cat, nil }
-func (f *fakeTeamBackend) teamAsked(context.Context, string) ([]int64, error) {
+func (f *fakeTeamBackend) teamHistory(_ context.Context, userID string) ([]teamHistoryRow, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.noTbl {
 		return nil, errTeamStoreMissing
 	}
-	return nil, nil
+	var rows []teamHistoryRow
+	for _, r := range f.saved {
+		var g teamGame
+		if err := json.Unmarshal(r.State, &g); err != nil {
+			return nil, err
+		}
+		if row, ok := g.historyRow(userID); ok {
+			rows = append(rows, row)
+		}
+	}
+	return rows, nil
+}
+func (f *fakeTeamBackend) teamAsked(_ context.Context, userID string) (map[int64]bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.noTbl {
+		return nil, errTeamStoreMissing
+	}
+	asked := make(map[int64]bool)
+	for _, row := range f.saved {
+		var g teamGame
+		if err := json.Unmarshal(row.State, &g); err != nil {
+			return nil, err
+		}
+		if g.memberByUser(userID) != nil {
+			g.markAsked(asked)
+		}
+	}
+	return asked, nil
 }
 func (f *fakeTeamBackend) teamSave(_ context.Context, rec teamRecord) error {
 	f.mu.Lock()
@@ -567,6 +732,73 @@ func TestTeamAPI(t *testing.T) {
 	if code != 200 || len(teams) != 1 || teams[0].(map[string]any)["current"] != true || strings.Contains(fmt.Sprint(out), id) {
 		t.Fatalf("рекорды: %d %v", code, out)
 	}
+}
+
+func TestTeamSpecialties(t *testing.T) {
+	a, be := newTeamTestApp()
+	be.cat.Specialties = []catalogSpecialty{{ID: 1, Name: "Аналитик"}, {ID: 2, Name: "Тестировщик"}}
+	be.cat.Questions[0].SpecialtyIDs = []int64{2}
+	be.cat.Questions[1].SpecialtyIDs = []int64{1, 2}
+	be.cat.Questions[1].Links = []catalogLink{{Topic: 2, Subtopics: []int64{22}}}
+	h := a.routes()
+	for _, ids := range []string{"[]", "[1,1,1]", "[1,1,1,1,1]", "[1,1,1,9]"} {
+		payload := fmt.Sprintf(`{"team_name":"Лето","team_size":4,"player_name":"Маша","specialty_ids":%s}`, ids)
+		if code, out := do(t, h, "POST", "/api/team/games", "device-captain", payload); code != 400 {
+			t.Fatalf("принят неверный состав %s: %d %v", ids, code, out)
+		}
+	}
+	code, out := do(t, h, "POST", "/api/team/games", "device-captain",
+		`{"team_name":"Лето","team_size":4,"player_name":"Маша","specialty_ids":[1,1,1,1]}`)
+	if code != 200 {
+		t.Fatalf("создание: %d %v", code, out)
+	}
+	g := a.team.games[out["id"].(string)]
+	// Десять вопросов темы 1 не подходят, в том числе девять с непривязанной подтемой.
+	if g.PoolSize != len(be.cat.Questions)-10 || slices.Contains(g.questionIDs(), be.cat.Questions[0].ID) ||
+		!slices.Contains(g.questionIDs(), be.cat.Questions[1].ID) {
+		t.Fatalf("выборка по специальностям: %d %v", g.PoolSize, g.questionIDs())
+	}
+	_, cat := do(t, h, "GET", "/api/team/catalog", "device-captain", "")
+	if cat["last_team"] != nil || len(cat["games"].([]any)) != 1 || len(cat["specialties"].([]any)) != 2 {
+		t.Fatalf("незавершённая партия в лобби: %v", cat)
+	}
+}
+
+func TestTeamHistory(t *testing.T) {
+	a, be := newTeamTestApp()
+	h := a.routes()
+	// У игрока две завершённые партии и более свежая незавершённая.
+	for i, name := range []string{"Старая", "Последняя", "В процессе"} {
+		g, _, now := newTestGame(t, 4)
+		g.ID, g.TeamName = newGameID(), name
+		g.Selection = teamSelection{SpecialtyIDs: []int64{1, 2, 2, 3}}
+		g.addMember("user-device-guest", "Лиза", now)
+		g.addMember("user-device-removed", "Бывший игрок", now).Removed = true
+		g.UpdatedAt = now.Add(time.Duration(i+1) * time.Hour)
+		if i < 2 {
+			g.Phase, g.FinishedAt = phaseFinished, &g.UpdatedAt
+		}
+		a.team.games[g.ID] = g
+	}
+	check := func() {
+		t.Helper()
+		code, cat := do(t, h, "GET", "/api/team/catalog", "device-guest", "")
+		last, ok := cat["last_team"].(map[string]any)
+		if code != 200 || !ok || last["team_name"] != "Последняя" || last["player_name"] != "Лиза" ||
+			last["team_size"] != float64(4) || fmt.Sprint(last["specialty_ids"]) != "[1 2 2 3]" || len(cat["games"].([]any)) != 3 {
+			t.Fatalf("настройки участника: %d %v", code, cat)
+		}
+		for _, dev := range []string{"device-other", "device-removed"} {
+			_, cat := do(t, h, "GET", "/api/team/catalog", dev, "")
+			if cat["last_team"] != nil || len(cat["games"].([]any)) != 0 {
+				t.Fatalf("чужая история у %s: %v", dev, cat)
+			}
+		}
+	}
+	check()
+	a.team.flush(context.Background())
+	a.team = newTeamHub(be)
+	check()
 }
 
 func TestTeamWithoutStoreTable(t *testing.T) {

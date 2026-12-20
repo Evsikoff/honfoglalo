@@ -1,8 +1,8 @@
 package main
 
-// Командная игра «Снежный ком»: тимбилдинг с лёгким элементом обучения.
+// Командная игра «iTeam Lead»: тимбилдинг с лёгким элементом обучения.
 //
-// Капитан выбирает темы и подтемы, название команды, её размер (от четырёх) и своё имя.
+// Капитан указывает название команды, её размер (от четырёх), специальности и своё имя.
 // Все, кто перейдёт по секретной ссылке на игру, становятся членами команды. Команда проходит
 // шесть раундов. За каждый пройденный раунд ком с надписью «Релиз» катится вперёд:
 //
@@ -51,9 +51,10 @@ const (
 
 const (
 	phaseTask        = "task"        // команда выполняет задание раунда
+	phaseGather      = "gather"      // Ad-hoc: капитан собирает команду
 	phaseCalibration = "calibration" // раунд пройден, все отвечают на пристрелочный вопрос
 	phaseResult      = "result"      // итог раунда: насколько откатился ком, правильные ответы
-	phaseFinished    = "finished"    // шесть раундов позади
+	phaseFinished    = "finished"    // финал или ошибка в Ad-hoc
 )
 
 var setLabels = []string{"А", "Б", "В", "Г"}
@@ -122,6 +123,15 @@ type teamQuestion struct {
 	Answer      float64  `json:"answer,omitempty"`      // вопрос с числом: правильное число
 	AnswerText  string   `json:"answer_text,omitempty"` // оно же, как записано в базе
 	Explanation string   `json:"explanation,omitempty"`
+	// Topics — темы и подтемы вопроса, названиями на момент начала партии.
+	// В партиях, начатых до появления этого поля, его нет.
+	Topics []topicTag `json:"topics,omitempty"`
+}
+
+// topicTag — тема вопроса и те его подтемы, что относятся к ней.
+type topicTag struct {
+	Name      string   `json:"name"`
+	Subtopics []string `json:"subtopics,omitempty"`
 }
 
 type poolOption struct {
@@ -134,6 +144,7 @@ type teamRound struct {
 	No          int            `json:"no"`
 	Questions   []teamQuestion `json:"questions"`
 	Calibration teamQuestion   `json:"calibration"`
+	Deadline    *time.Time     `json:"deadline,omitempty"`
 
 	// Раунды 1, 2, 4: участник → выбранный вариант по каждому вопросу (-1 — ещё не ответил).
 	Answers map[int][]int `json:"answers,omitempty"`
@@ -178,6 +189,7 @@ type teamScore struct {
 	Name     string  `json:"name"`
 	Answer   float64 `json:"answer"`
 	Points   float64 `json:"points"`
+	TimedOut bool    `json:"timed_out,omitempty"`
 }
 
 type teamMember struct {
@@ -186,20 +198,24 @@ type teamMember struct {
 	Name     string    `json:"name"`
 	JoinedAt time.Time `json:"joined_at"`
 	Removed  bool      `json:"removed,omitempty"`
+	Ready    bool      `json:"ready,omitempty"`
+	Avatar   int       `json:"avatar,omitempty"`
 
 	lastSeen time.Time // присутствие не сохраняется: после перезапуска все «не в игре», пока не зайдут
 	polls    int       // сколько запросов этого игрока сейчас ждут перемен
 	online   bool      // каким его в последний раз видели остальные
 }
 
-// teamSelection — какие вопросы берутся в партию. TopicIDs — темы, из которых берутся
-// вопросы без подтемы; SubtopicIDs — подтемы.
+// На каждого участника приходится один ID специальности. Повторы сохраняют состав.
+// Поля тем оставлены для старых партий и клиентов.
 type teamSelection struct {
-	TopicIDs    []int64 `json:"topic_ids"`
-	SubtopicIDs []int64 `json:"subtopic_ids"`
+	SpecialtyIDs []int64 `json:"specialty_ids,omitempty"`
+	TopicIDs     []int64 `json:"topic_ids,omitempty"`
+	SubtopicIDs  []int64 `json:"subtopic_ids,omitempty"`
 }
 
 type teamGame struct {
+	AdHoc      bool          `json:"ad_hoc,omitempty"` // старые партии доигрывают по прежним правилам
 	ID         string        `json:"id"`
 	TeamName   string        `json:"team_name"`
 	TeamSize   int           `json:"team_size"`
@@ -208,7 +224,7 @@ type teamGame struct {
 	UpdatedAt  time.Time     `json:"updated_at"`
 	FinishedAt *time.Time    `json:"finished_at,omitempty"`
 	Selection  teamSelection `json:"selection"`
-	PoolSize   int           `json:"pool_size"`  // сколько вопросов в выбранных темах
+	PoolSize   int           `json:"pool_size"`  // сколько вопросов подходит команде
 	PoolTotal  int           `json:"pool_total"` // сколько всего активных вопросов
 	Members    []*teamMember `json:"members"`
 	NextID     int           `json:"next_id"`
@@ -341,7 +357,11 @@ func newTeamGame(id, teamName string, teamSize int, captain teamUser, captainNam
 		CreatedAt: now, UpdatedAt: now, Selection: sel, PoolSize: poolSize, PoolTotal: poolTotal,
 		Rounds: rounds, NextID: 1, changed: make(chan struct{}), dirty: true, lastSeen: now,
 	}
-	g.addMember(captain.ID, captainName, now)
+	g.AdHoc = len(sel.SpecialtyIDs) > 0
+	lead := g.addMember(captain.ID, captainName, now)
+	if g.AdHoc {
+		lead.Avatar = rng.IntN(10000)
+	}
 	g.startRound(1, now, rng)
 	g.Version = 1
 	return g
@@ -485,6 +505,9 @@ func (g *teamGame) join(u teamUser, name string, now time.Time) (*teamMember, er
 	if g.Phase == phaseFinished {
 		return nil, conflict("Игра уже закончилась: присоединиться нельзя")
 	}
+	if g.adHocRound() && g.Phase == phaseCalibration {
+		return nil, conflict("Сейчас идёт отсчёт. Присоединитесь после ответа команды")
+	}
 	if m := g.memberByUser(u.ID); m != nil {
 		m.Name = name
 		if m.Removed {
@@ -583,6 +606,7 @@ type teamAction struct {
 	Set      int      `json:"set"`
 	Value    *float64 `json:"value"`
 	Member   int      `json:"member"`
+	Confirm  bool     `json:"confirm"` // раунд 2: игрок знает, что его ответ последний и закроет раунд
 }
 
 func (g *teamGame) act(m *teamMember, a teamAction, now time.Time, rng *rand.Rand) error {
@@ -593,6 +617,11 @@ func (g *teamGame) act(m *teamMember, a teamAction, now time.Time, rng *rand.Ran
 		return conflict("Игра уже закончилась")
 	}
 	r := g.round()
+	if g.adHocRound() {
+		if err := g.checkAdHocAction(m, a, now); err != nil {
+			return err
+		}
+	}
 	inTask := func(rounds ...int) error {
 		if g.Phase != phaseTask || !slices.Contains(rounds, g.Round) {
 			return conflict("Этот раунд уже закончился")
@@ -600,6 +629,24 @@ func (g *teamGame) act(m *teamMember, a teamAction, now time.Time, rng *rand.Ran
 		return nil
 	}
 	switch a.Type {
+	case "ready":
+		if !g.adHocRound() || (g.Phase != phaseGather && g.Phase != phaseResult) {
+			return conflict("Сейчас не нужно отмечать готовность")
+		}
+		m.Ready = true
+	case "start_stage":
+		if !g.adHocRound() || g.Phase != phaseGather {
+			return conflict("Этап сейчас недоступен")
+		}
+		if online := g.onlineCount(now); online < g.TeamSize || online < len(g.active()) {
+			return conflict("Дождитесь подключения всей команды")
+		}
+		for _, player := range g.Members {
+			player.Ready = false
+		}
+		end := now.Add(adHocDuration)
+		r.Deadline = &end
+		g.Phase = phaseCalibration
 	case "answer":
 		if err := inTask(1, 2, 4); err != nil {
 			return err
@@ -613,10 +660,19 @@ func (g *teamGame) act(m *teamMember, a teamAction, now time.Time, rng *rand.Ran
 			q := r.Questions[0]
 			if a.Option == q.Correct {
 				g.finishTask(true, m.Name+" ответил(а) правильно")
+				if g.adHocRound() {
+					g.Phase = phaseGather
+				}
 			} else {
 				g.finishTask(false, m.Name+" ответил(а) неверно")
+				if g.adHocRound() {
+					g.Phase, g.FinishedAt = phaseFinished, &now
+				}
 			}
 			return nil
+		}
+		if g.Round == 2 && !a.Confirm && g.lastToAnswer(m) {
+			return conflict("Вы отвечаете последним: после вашего ответа будут приняты ответы всей команды. Выберите вариант и подтвердите ответ")
 		}
 		ans := r.Answers[m.ID]
 		if len(ans) != len(r.Questions) {
@@ -753,6 +809,31 @@ func (g *teamGame) finishTask(success bool, reason string) {
 	}
 }
 
+// answeredAll — игрок ответил на все вопросы раунда (раунды 2 и 4).
+func (r *teamRound) answeredAll(id int) bool {
+	ans := r.Answers[id]
+	return len(ans) == len(r.Questions) && !slices.Contains(ans, -1)
+}
+
+// lastToAnswer — в раунде 2 ждут только ответа m: он закроет раунд, и ответы всей команды
+// будут приняты. Такой ответ сервер принимает лишь с подтверждением (teamAction.Confirm).
+func (g *teamGame) lastToAnswer(m *teamMember) bool {
+	if g.Phase != phaseTask || g.Round != 2 || m == nil || m.Removed {
+		return false
+	}
+	active := g.active()
+	if len(active) < g.TeamSize {
+		return false // ответ всё равно не закроет раунд: ждём команду
+	}
+	r := g.round()
+	for _, x := range active {
+		if r.answeredAll(x.ID) == (x.ID == m.ID) {
+			return false // сам уже ответил или ответили не все остальные
+		}
+	}
+	return true
+}
+
 // checkTask завершает раунд, где ждут ответов от всех (2, 4) или по всем наборам (5).
 func (g *teamGame) checkTask() {
 	if g.Phase != phaseTask {
@@ -767,11 +848,10 @@ func (g *teamGame) checkTask() {
 		}
 		var wrong []string
 		for _, m := range active {
-			ans := r.Answers[m.ID]
-			if len(ans) != len(r.Questions) || slices.Contains(ans, -1) {
+			if !r.answeredAll(m.ID) {
 				return
 			}
-			for i, o := range ans {
+			for i, o := range r.Answers[m.ID] {
 				if o != r.Questions[i].Correct {
 					wrong = append(wrong, m.Name)
 					break
@@ -841,6 +921,8 @@ func (g *teamGame) checkCalibration() {
 // ---------------------------------------------------------------- что видит игрок
 
 type teamView struct {
+	AdHoc       bool             `json:"ad_hoc,omitempty"`
+	Restart     *teamCreateInput `json:"restart,omitempty"`
 	ID          string           `json:"id"`
 	Version     int64            `json:"version"`
 	TeamName    string           `json:"team_name"`
@@ -861,6 +943,8 @@ type teamView struct {
 }
 
 type memberView struct {
+	Ready   bool   `json:"ready,omitempty"`
+	Avatar  int    `json:"avatar,omitempty"`
 	ID      int    `json:"id"`
 	Name    string `json:"name"`
 	Online  bool   `json:"online"`
@@ -881,6 +965,10 @@ type questionView struct {
 	Hard    bool     `json:"hard,omitempty"`
 	Options []string `json:"options,omitempty"`
 	My      *int     `json:"my"`
+	// Votes — раунд 2: кто какой вариант выбрал, номера игроков по вариантам. Правильный
+	// вариант не раскрывается: видно только, как ответила команда.
+	Votes  [][]int    `json:"votes,omitempty"`
+	Topics []topicTag `json:"topics,omitempty"`
 }
 
 type setView struct {
@@ -895,13 +983,15 @@ type setView struct {
 type taskView struct {
 	Role      string         `json:"role,omitempty"` // раунды 5–6: holder или viewer
 	Questions []questionView `json:"questions,omitempty"`
+	Final     bool           `json:"final,omitempty"` // раунд 2: ваш ответ последний и закроет раунд
 
-	PartKind     string    `json:"part_kind,omitempty"` // раунд 3: question или option
-	PartText     string    `json:"part_text,omitempty"`
-	CorrectShown bool      `json:"correct_shown,omitempty"`
-	PartsShown   int       `json:"parts_shown,omitempty"`
-	PartsTotal   int       `json:"parts_total,omitempty"`
-	Sets         []setView `json:"sets,omitempty"`
+	PartKind     string     `json:"part_kind,omitempty"` // раунд 3: question или option
+	PartText     string     `json:"part_text,omitempty"`
+	PartTopics   []topicTag `json:"part_topics,omitempty"` // темы, если достался текст вопроса
+	CorrectShown bool       `json:"correct_shown,omitempty"`
+	PartsShown   int        `json:"parts_shown,omitempty"`
+	PartsTotal   int        `json:"parts_total,omitempty"`
+	Sets         []setView  `json:"sets,omitempty"`
 
 	Pool          []string `json:"pool,omitempty"`
 	Selected      []int    `json:"selected,omitempty"`
@@ -909,10 +999,13 @@ type taskView struct {
 }
 
 type calibrationView struct {
-	Text     string   `json:"text"`
-	My       *float64 `json:"my"`
-	Answered int      `json:"answered"`
-	Total    int      `json:"total"`
+	RemainingMS int64      `json:"remaining_ms,omitempty"`
+	DurationMS  int64      `json:"duration_ms,omitempty"`
+	Text        string     `json:"text"`
+	Topics      []topicTag `json:"topics,omitempty"`
+	My          *float64   `json:"my"`
+	Answered    int        `json:"answered"`
+	Total       int        `json:"total"`
 }
 
 type answerView struct {
@@ -924,6 +1017,7 @@ type answerView struct {
 
 type revealView struct {
 	Text        string       `json:"text"`
+	Topics      []topicTag   `json:"topics,omitempty"`
 	Hard        bool         `json:"hard,omitempty"`
 	Label       string       `json:"label,omitempty"` // раунд 5: какой набор был к этому вопросу
 	Correct     string       `json:"correct"`
@@ -949,7 +1043,8 @@ type resultView struct {
 func (g *teamGame) view(me *teamMember, now time.Time) teamView {
 	active := g.active()
 	v := teamView{
-		ID: g.ID, Version: g.Version, TeamName: g.TeamName, TeamSize: g.TeamSize,
+		AdHoc: g.adHocRound(),
+		ID:    g.ID, Version: g.Version, TeamName: g.TeamName, TeamSize: g.TeamSize,
 		PoolSize: g.PoolSize, PoolTotal: g.PoolTotal, Round: g.Round, Phase: g.Phase,
 		Distance: g.Distance, Multiplier: snowMass(len(active)),
 		NeedMembers: max(0, g.TeamSize-len(active)), History: []historyView{},
@@ -961,13 +1056,15 @@ func (g *teamGame) view(me *teamMember, now time.Time) teamView {
 	r := g.round()
 	for _, m := range active {
 		mv := memberView{ID: m.ID, Name: m.Name, Online: m.isOnline(now), Captain: m.UserID == g.CreatedBy}
+		if v.AdHoc {
+			mv.Ready, mv.Avatar = m.Ready, m.Avatar
+		}
 		switch {
 		case g.Phase == phaseCalibration:
 			_, mv.Done = r.Estimates[m.ID]
 		case g.Phase != phaseTask:
 		case g.Round == 2 || g.Round == 4:
-			ans := r.Answers[m.ID]
-			mv.Done = len(ans) == len(r.Questions) && !slices.Contains(ans, -1)
+			mv.Done = r.answeredAll(m.ID)
 		case g.Round == 3:
 			if p, ok := r.PartOf[m.ID]; ok {
 				mv.Role = "option"
@@ -1006,9 +1103,15 @@ func (g *teamGame) view(me *teamMember, now time.Time) teamView {
 	}
 	switch g.Phase {
 	case phaseTask:
-		v.Task = g.taskView(me)
+		if !v.AdHoc || me.UserID == g.CreatedBy {
+			v.Task = g.taskView(me)
+		}
 	case phaseCalibration:
-		c := &calibrationView{Text: r.Calibration.Text, Total: len(active)}
+		c := &calibrationView{Text: r.Calibration.Text, Topics: r.Calibration.Topics, Total: len(active)}
+		if v.AdHoc && r.Deadline != nil {
+			c.DurationMS = adHocDuration.Milliseconds()
+			c.RemainingMS = max(0, r.Deadline.Sub(now).Milliseconds())
+		}
 		for _, m := range active {
 			if _, ok := r.Estimates[m.ID]; ok {
 				c.Answered++
@@ -1020,8 +1123,30 @@ func (g *teamGame) view(me *teamMember, now time.Time) teamView {
 		v.Calibration = c
 	case phaseResult:
 		v.Result = g.resultView(r)
+	case phaseFinished:
+		if v.AdHoc {
+			v.Result = g.resultView(r)
+			if me.UserID == g.CreatedBy {
+				v.Restart = &teamCreateInput{TeamName: g.TeamName, TeamSize: g.TeamSize, PlayerName: me.Name, teamSelection: g.Selection}
+			}
+		}
 	}
 	return v
+}
+
+// votes — раунд 2: номера игроков, выбравших каждый вариант единственного вопроса.
+func (r *teamRound) votes(active []*teamMember) [][]int {
+	q := r.Questions[0]
+	out := make([][]int, len(q.Options))
+	for i := range out {
+		out[i] = []int{}
+	}
+	for _, m := range active {
+		if ans := r.Answers[m.ID]; len(ans) > 0 && ans[0] >= 0 && ans[0] < len(out) {
+			out[ans[0]] = append(out[ans[0]], m.ID)
+		}
+	}
+	return out
 }
 
 func (g *teamGame) taskView(me *teamMember) *taskView {
@@ -1029,7 +1154,7 @@ func (g *teamGame) taskView(me *teamMember) *taskView {
 	t := &taskView{}
 	questions := func(withOptions bool) {
 		for i, q := range r.Questions {
-			qv := questionView{Text: q.Text, Hard: q.Hard}
+			qv := questionView{Text: q.Text, Hard: q.Hard, Topics: q.Topics}
 			if withOptions {
 				qv.Options = q.Options
 				if ans := r.Answers[me.ID]; i < len(ans) && ans[i] >= 0 {
@@ -1043,6 +1168,10 @@ func (g *teamGame) taskView(me *teamMember) *taskView {
 	switch g.Round {
 	case 1, 2, 4:
 		questions(true)
+		if g.Round == 2 {
+			t.Questions[0].Votes = r.votes(g.active())
+			t.Final = g.lastToAnswer(me)
+		}
 	case 3:
 		q := r.Questions[0]
 		t.PartsTotal = 1 + len(q.Options)
@@ -1056,7 +1185,7 @@ func (g *teamGame) taskView(me *teamMember) *taskView {
 		t.CorrectShown = g.correctShown()
 		if p, ok := r.PartOf[me.ID]; ok {
 			if p == 0 {
-				t.PartKind, t.PartText = "question", q.Text
+				t.PartKind, t.PartText, t.PartTopics = "question", q.Text, q.Topics
 			} else {
 				t.PartKind, t.PartText = "option", q.Options[p-1]
 			}
@@ -1115,10 +1244,10 @@ func (g *teamGame) resultView(r *teamRound) *resultView {
 	}
 	if o.Calibrated {
 		c := r.Calibration
-		res.Number = &revealView{Text: c.Text, Correct: c.AnswerText, Explanation: c.Explanation}
+		res.Number = &revealView{Text: c.Text, Topics: c.Topics, Correct: c.AnswerText, Explanation: c.Explanation}
 	}
 	for i, q := range r.Questions {
-		rv := revealView{Text: q.Text, Hard: q.Hard, Correct: q.Options[q.Correct], Explanation: q.Explanation}
+		rv := revealView{Text: q.Text, Hard: q.Hard, Topics: q.Topics, Correct: q.Options[q.Correct], Explanation: q.Explanation}
 		switch g.Round {
 		case 1, 2, 4:
 			for _, m := range g.Members {
@@ -1154,10 +1283,17 @@ func (g *teamGame) resultView(r *teamRound) *resultView {
 
 // ---------------------------------------------------------------- вопросы для партии
 
-// teamCatalog — активные вопросы с темами: из них лобби считает выборку, а партия берёт вопросы.
+// teamCatalog — активные вопросы с темами и специальностями.
 type teamCatalog struct {
-	Topics    []catalogTopic
-	Questions []catalogQuestion
+	Specialties []catalogSpecialty
+	Topics      []catalogTopic
+	Questions   []catalogQuestion
+}
+
+type catalogSpecialty struct {
+	ID   int64  `json:"id"`
+	Code string `json:"code"`
+	Name string `json:"name"`
 }
 
 type catalogTopic struct {
@@ -1172,16 +1308,17 @@ type catalogSubtopic struct {
 }
 
 type catalogQuestion struct {
-	ID          int64
-	Kind        string // choice или number
-	Hard        bool
-	Text        string
-	Correct     string
-	Wrong       []string
-	Answer      float64
-	AnswerText  string
-	Explanation string
-	Links       []catalogLink
+	ID           int64
+	Kind         string // choice или number
+	Hard         bool
+	Text         string
+	Correct      string
+	Wrong        []string
+	Answer       float64
+	AnswerText   string
+	Explanation  string
+	Links        []catalogLink
+	SpecialtyIDs []int64
 }
 
 // catalogLink — тема вопроса и его подтемы в ней (пусто — вопрос в теме без подтемы).
@@ -1190,9 +1327,8 @@ type catalogLink struct {
 	Subtopics []int64 `json:"subtopics"`
 }
 
-// matches: вопрос в выборке, если хотя бы одна его тема выбрана — своей подтемой или, если
-// подтем в этой теме у вопроса нет, «вопросами без подтемы».
-func (s teamSelection) matches(q *catalogQuestion) bool {
+// Прежний формат выбора тем и подтем для старых клиентов.
+func (s teamSelection) matchesTopics(q *catalogQuestion) bool {
 	for _, l := range q.Links {
 		if len(l.Subtopics) == 0 {
 			if slices.Contains(s.TopicIDs, l.Topic) {
@@ -1209,8 +1345,79 @@ func (s teamSelection) matches(q *catalogQuestion) bool {
 	return false
 }
 
+// generalPool формирует общую выборку до распределения по раундам.
+// В каталоге одна запись на вопрос, даже если у него несколько тем и специальностей.
+func (c *teamCatalog) generalPool(sel teamSelection, asked map[int64]bool) []*catalogQuestion {
+	roles := make(map[int64]bool)
+	for _, id := range sel.SpecialtyIDs {
+		roles[id] = true
+	}
+	var pool []*catalogQuestion
+	topics := make(map[int64]bool)
+	for i := range c.Questions {
+		q := &c.Questions[i]
+		if !slices.ContainsFunc(q.SpecialtyIDs, func(id int64) bool { return roles[id] }) {
+			continue
+		}
+		pool = append(pool, q)
+		for _, link := range q.Links {
+			topics[link.Topic] = true
+		}
+	}
+	// Темы не расширяем за счёт общих вопросов. Даже одна подтема в другой
+	// теме исключает вопрос из общих, в том числе если у неё нет специальности.
+	for i := range c.Questions {
+		q := &c.Questions[i]
+		if len(q.SpecialtyIDs) != 0 || slices.ContainsFunc(q.Links, func(l catalogLink) bool { return len(l.Subtopics) > 0 }) {
+			continue
+		}
+		if slices.ContainsFunc(q.Links, func(l catalogLink) bool { return topics[l.Topic] }) {
+			pool = append(pool, q)
+		}
+	}
+	if len(asked) == 0 {
+		return pool
+	}
+	fresh := make([]*catalogQuestion, 0, len(pool))
+	var choice, number int
+	for _, q := range pool {
+		if asked[q.ID] {
+			continue
+		}
+		fresh = append(fresh, q)
+		if q.Kind == "number" {
+			number++
+		} else {
+			choice++
+		}
+	}
+	if choice >= teamNeedChoice && number >= teamNeedNumber {
+		return fresh
+	}
+	return pool // отменяем исключение целиком, не только для недостающего типа
+}
+
+// topicTags — темы вопроса с подтемами, в том порядке, в каком темы и подтемы идут в каталоге.
+func (c *teamCatalog) topicTags(q *catalogQuestion) []topicTag {
+	var tags []topicTag
+	for _, t := range c.Topics {
+		i := slices.IndexFunc(q.Links, func(l catalogLink) bool { return l.Topic == t.ID })
+		if i < 0 {
+			continue
+		}
+		tag := topicTag{Name: t.Name}
+		for _, sub := range t.Subtopics {
+			if slices.Contains(q.Links[i].Subtopics, sub.ID) {
+				tag.Subtopics = append(tag.Subtopics, sub.Name)
+			}
+		}
+		tags = append(tags, tag)
+	}
+	return tags
+}
+
 func (c *teamCatalog) toTeamQuestion(q *catalogQuestion, rng *rand.Rand) teamQuestion {
-	tq := teamQuestion{ID: q.ID, Hard: q.Hard, Text: q.Text, Explanation: q.Explanation}
+	tq := teamQuestion{ID: q.ID, Hard: q.Hard, Text: q.Text, Explanation: q.Explanation, Topics: c.topicTags(q)}
 	if q.Kind == "number" {
 		tq.Answer, tq.AnswerText = q.Answer, q.AnswerText
 		return tq
@@ -1221,20 +1428,27 @@ func (c *teamCatalog) toTeamQuestion(q *catalogQuestion, rng *rand.Rand) teamQue
 	return tq
 }
 
-// drawDeck выбирает вопросы на всю партию. Вопросы, которые этой команде уже задавали в прошлых
-// партиях (asked), идут в ход, только если новых не хватает. Не хватает лёгких — берутся
-// сложные, и наоборот. Пристрелочных в выбранных темах мало — добираются из всех тем.
+// drawDeck распределяет общую выборку по раундам. Не хватает лёгких — берутся
+// сложные, и наоборот. Добор из других тем оставлен только для старых клиентов.
 func drawDeck(c *teamCatalog, sel teamSelection, asked map[int64]bool, rng *rand.Rand) (rounds []*teamRound, poolSize int, err error) {
 	var easy, hard, numbers, allNumbers []*catalogQuestion
-	for i := range c.Questions {
-		q := &c.Questions[i]
-		if q.Kind == "number" {
-			allNumbers = append(allNumbers, q)
+	var pool []*catalogQuestion
+	if len(sel.SpecialtyIDs) > 0 {
+		pool = c.generalPool(sel, asked)
+		asked = nil // история уже учтена или полностью отменена
+	} else {
+		for i := range c.Questions {
+			q := &c.Questions[i]
+			if q.Kind == "number" {
+				allNumbers = append(allNumbers, q)
+			}
+			if sel.matchesTopics(q) {
+				pool = append(pool, q)
+			}
 		}
-		if !sel.matches(q) {
-			continue
-		}
-		poolSize++
+	}
+	poolSize = len(pool)
+	for _, q := range pool {
 		switch {
 		case q.Kind == "number":
 			numbers = append(numbers, q)
@@ -1245,24 +1459,30 @@ func drawDeck(c *teamCatalog, sel teamSelection, asked map[int64]bool, rng *rand
 		}
 	}
 	if n := len(easy) + len(hard); n < teamNeedChoice {
-		return nil, poolSize, invalid("В выбранных темах %d %s с вариантами, а для игры нужно хотя бы %d. Выберите больше тем или подтем",
+		return nil, poolSize, invalid("Для этого состава доступно %d %s с вариантами. Для игры нужно хотя бы %d",
 			n, plural(n, "вопрос", "вопроса", "вопросов"), teamNeedChoice)
 	}
-	if len(allNumbers) == 0 {
+	if len(sel.SpecialtyIDs) > 0 && len(numbers) < teamNeedNumber {
+		return nil, poolSize, invalid("Для этого состава доступно %d вопросов с числом. Для игры нужно хотя бы %d", len(numbers), teamNeedNumber)
+	}
+	if len(numbers) == 0 && len(allNumbers) == 0 {
 		return nil, poolSize, invalid("В базе нет ни одного вопроса с числом: без них не посчитать, как далеко катится ком")
 	}
-	// свежие (не заданные этой команде) — вперёд, внутри каждой группы случайный порядок
+	// Сначала свежие, среди равноценных — профильные, затем общие.
+	priority := func(q *catalogQuestion) int {
+		p := 0
+		if asked[q.ID] {
+			p += 2
+		}
+		if len(sel.SpecialtyIDs) > 0 && len(q.SpecialtyIDs) == 0 {
+			p++
+		}
+		return p
+	}
 	order := func(qs []*catalogQuestion) []*catalogQuestion {
 		rng.Shuffle(len(qs), func(i, j int) { qs[i], qs[j] = qs[j], qs[i] })
 		slices.SortStableFunc(qs, func(a, b *catalogQuestion) int {
-			switch {
-			case asked[a.ID] == asked[b.ID]:
-				return 0
-			case asked[b.ID]:
-				return -1
-			default:
-				return 1
-			}
+			return priority(a) - priority(b)
 		})
 		return qs
 	}
@@ -1286,6 +1506,12 @@ func drawDeck(c *teamCatalog, sel teamSelection, asked map[int64]bool, rng *rand
 	}
 	freshEasy, oldEasy := split(easy)
 	freshHard, oldHard := split(hard)
+	numbers = order(numbers)
+	if len(sel.SpecialtyIDs) > 0 {
+		if err := reserveAdHocPair(freshEasy, numbers); err != nil {
+			return nil, poolSize, err
+		}
+	}
 	var easyPicked, hardPicked []*catalogQuestion
 	for _, step := range []struct {
 		dst  *[]*catalogQuestion
@@ -1302,7 +1528,6 @@ func drawDeck(c *teamCatalog, sel teamSelection, asked map[int64]bool, rng *rand
 	// запас: заменить вопрос, чьи варианты совпали с вариантами другого
 	spares := slices.Concat(freshEasy, freshHard, oldEasy, oldHard)
 
-	numbers = order(numbers)
 	seen := map[int64]bool{}
 	for _, q := range numbers {
 		seen[q.ID] = true
@@ -1368,7 +1593,7 @@ func clashes(others []*catalogQuestion, q *catalogQuestion) bool {
 	return false
 }
 
-// questionIDs — все вопросы партии: по ним следующая партия этой команды выберет новые.
+// questionIDs — полная колода, включая ещё не начатые раунды.
 func (g *teamGame) questionIDs() []int64 {
 	var ids []int64
 	for _, r := range g.Rounds {
@@ -1378,6 +1603,22 @@ func (g *teamGame) questionIDs() []int64 {
 		ids = append(ids, r.Calibration.ID)
 	}
 	return ids
+}
+
+// markAsked учитывает только задания начатых раундов и реально открытые
+// пристрелки. В старых снимках тоже есть номер раунда и признак успеха.
+func (g *teamGame) markAsked(asked map[int64]bool) {
+	for i, r := range g.Rounds {
+		if i >= g.Round {
+			break
+		}
+		for _, q := range r.Questions {
+			asked[q.ID] = true
+		}
+		if r.Outcome != nil && r.Outcome.Success && !(i == g.Round-1 && g.Phase == phaseGather) {
+			asked[r.Calibration.ID] = true
+		}
+	}
 }
 
 func formatNumber(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }

@@ -22,7 +22,7 @@ type app struct {
 	db     rpcCaller
 	static http.Handler
 	ai     answerGenerator
-	team   *teamHub // командная игра «Снежный ком» (team_*.go)
+	team   *teamHub // командная игра «iTeam Lead» (team_*.go)
 }
 
 // API:

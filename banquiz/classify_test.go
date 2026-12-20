@@ -20,7 +20,8 @@ import (
 
 func testClassifyInput() classifyInput {
 	return classifyInput{
-		Question: classifyQuestion{Text: "Что такое LAN?"},
+		Question:    classifyQuestion{Text: "Что такое LAN?"},
+		Specialties: []specialtyRow{{ID: 8, Name: "Тестировщик"}},
 		Topics: []classifyTopic{
 			{ID: 1, Name: "IT", Subtopics: []classifySubtopic{{ID: 10, Name: "Сети"}, {ID: 11, Name: "Учёт"}}},
 			{ID: 2, Name: "Банк", Subtopics: []classifySubtopic{}},
@@ -38,10 +39,10 @@ func TestClassifyDecisionNormalize(t *testing.T) {
 		{"не нужна", `{"needs_subtopic":false}`, nil, nil, ""},
 		{"существующие без повторов", `{"needs_subtopic":true,"existing_subtopic_ids":[11,10,11]}`, []int64{11, 10}, nil, ""},
 		{"новая", `{"needs_subtopic":true,"new_subtopics":[{"topic_id":2,"name":"  Ценные   бумаги ","description":" акции "}]}`,
-			nil, []newSubtopic{{2, "Ценные бумаги", "акции"}}, ""},
+			nil, []newSubtopic{{TopicID: 2, Name: "Ценные бумаги", Description: "акции"}}, ""},
 		{"подошла существующая — новая не создаётся", `{"needs_subtopic":true,"existing_subtopic_ids":[10],"new_subtopics":[{"topic_id":2,"name":"X"}]}`, []int64{10}, nil, ""},
 		{"новая уже есть под тем же названием", `{"needs_subtopic":true,"new_subtopics":[{"topic_id":1,"name":"учет"},{"topic_id":2,"name":"X"}]}`, []int64{11}, nil, ""},
-		{"две одинаковые новые", `{"needs_subtopic":true,"new_subtopics":[{"topic_id":2,"name":"РЕПО"},{"topic_id":2,"name":"репо"}]}`, nil, []newSubtopic{{2, "РЕПО", ""}}, ""},
+		{"две одинаковые новые", `{"needs_subtopic":true,"new_subtopics":[{"topic_id":2,"name":"РЕПО"},{"topic_id":2,"name":"репо"}]}`, nil, []newSubtopic{{TopicID: 2, Name: "РЕПО"}}, ""},
 		{"нет решения", `{}`, nil, nil, "не сказал"},
 		{"не нужна, но указана", `{"needs_subtopic":false,"existing_subtopic_ids":[10]}`, nil, nil, "противоречит"},
 		{"нужна, но не указана", `{"needs_subtopic":true}`, nil, nil, "не указал"},
@@ -63,7 +64,7 @@ func TestClassifyDecisionNormalize(t *testing.T) {
 			}
 			continue
 		}
-		if err != nil || !slices.Equal(d.ExistingIDs, c.ids) || !slices.Equal(d.New, c.created) {
+		if err != nil || !slices.Equal(d.ExistingIDs, c.ids) || !reflect.DeepEqual(d.New, c.created) {
 			t.Errorf("%s: %v %v, %v", c.name, d.ExistingIDs, d.New, err)
 		}
 	}
@@ -95,6 +96,14 @@ func TestGeminiClassify(t *testing.T) {
 		t.Errorf("generationConfig: %v", gen)
 	}
 
+	if !strings.Contains(prompt, `"specialties":[{"id":8,"name":"Тестировщик"}]`) {
+		t.Errorf("в запросе нет справочника специальностей: %s", prompt)
+	}
+	reply = `{\"needs_subtopic\":true,\"new_subtopics\":[{\"topic_id\":1,\"name\":\"Тестирование\",\"specialty_ids\":[8]}]}`
+	d, err = g.classify(context.Background(), testClassifyInput())
+	if err != nil || len(d.New) != 1 || !slices.Equal(d.New[0].SpecialtyIDs, []int64{8}) {
+		t.Fatalf("специальности из ответа Gemini: %+v, %v", d, err)
+	}
 	reply = `[1]`
 	if _, err := g.classify(context.Background(), testClassifyInput()); err == nil {
 		t.Error("негодный ответ должен быть ошибкой")
@@ -104,11 +113,24 @@ func TestGeminiClassify(t *testing.T) {
 // ---------------------------------------------------------------- прогон
 
 type fakeClassifyDB struct {
-	topics    []topicRow
-	subtopics []subtopicRow
-	questions []questionRow
-	linkErr   error
-	writes    int
+	topics       []topicRow
+	subtopics    []subtopicRow
+	questions    []questionRow
+	linkErr      error
+	writes       int
+	specialties  []specialtyRow
+	assignments  map[int64][]specialtyRow
+	specialtyErr error
+}
+
+func (f *fakeClassifyDB) listSpecialties(context.Context) ([]specialtyRow, error) {
+	return f.specialties, nil
+}
+
+func (f *fakeClassifyDB) linkSpecialties(_ context.Context, id int64, rows []specialtyRow) error {
+	f.writes++
+	f.assignments[id] = rows
+	return f.specialtyErr
 }
 
 func (f *fakeClassifyDB) listTopics(context.Context) ([]topicRow, error) { return f.topics, nil }
@@ -136,11 +158,16 @@ func (f *fakeClassifyDB) getQuestion(_ context.Context, id int64) (*questionRow,
 	return nil, nil
 }
 
-func (f *fakeClassifyDB) createSubtopic(_ context.Context, topicID int64, name, description string) (subtopicRow, error) {
+func (f *fakeClassifyDB) createSubtopic(_ context.Context, topicID int64, name, description string) (subtopicRow, bool, error) {
 	f.writes++
+	for _, s := range f.subtopics {
+		if s.TopicID == topicID && s.Name == name {
+			return s, false, nil
+		}
+	}
 	s := subtopicRow{ID: int64(100 + len(f.subtopics)), TopicID: topicID, Name: name, Description: &description}
 	f.subtopics = append(f.subtopics, s)
-	return s, nil
+	return s, true, nil
 }
 
 func (f *fakeClassifyDB) linkSubtopics(_ context.Context, id int64, subs []subtopicRow) error {
@@ -175,8 +202,10 @@ func no() *bool  { v := false; return &v }
 func newTestClassifier(t *testing.T, reply func(classifyInput) (classifyDecision, error)) (*classifier, *fakeClassifyDB, *fakeAI, *strings.Builder) {
 	t.Helper()
 	db := &fakeClassifyDB{
-		topics:    []topicRow{{ID: 1, Name: "IT"}, {ID: 2, Name: "Банк"}},
-		subtopics: []subtopicRow{{ID: 10, TopicID: 1, Name: "Сети"}},
+		specialties: []specialtyRow{{ID: 8, Name: "Системный аналитик"}, {ID: 15, Name: "Владелец продукта"}},
+		assignments: map[int64][]specialtyRow{},
+		topics:      []topicRow{{ID: 1, Name: "IT"}, {ID: 2, Name: "Банк"}},
+		subtopics:   []subtopicRow{{ID: 10, TopicID: 1, Name: "Сети"}},
 		questions: []questionRow{
 			{ID: 1, Text: "Общий", TopicIDs: []int64{1}},
 			{ID: 2, Text: "Про сети", TopicIDs: []int64{1, 2}},
@@ -206,7 +235,7 @@ func sensibleReply(in classifyInput) (classifyDecision, error) {
 			return classifyDecision{NeedSubtopic: yes(), ExistingIDs: []int64{s.ID}}, nil
 		}
 	}
-	return classifyDecision{NeedSubtopic: yes(), New: []newSubtopic{{2, "РЕПО", "сделки"}}}, nil
+	return classifyDecision{NeedSubtopic: yes(), New: []newSubtopic{{TopicID: 2, Name: "РЕПО", Description: "сделки", SpecialtyIDs: []int64{15, 8, 15, 99}}}}, nil
 }
 
 func linked(db *fakeClassifyDB) map[int64][]int64 {
@@ -231,6 +260,13 @@ func TestClassifyRun(t *testing.T) {
 	if len(ai.asked) != 4 || len(db.subtopics) != 2 {
 		t.Fatalf("вопросов к ИИ %d, подтем %d", len(ai.asked), len(db.subtopics))
 	}
+	if !slices.Equal(ai.asked[2].Specialties, db.specialties) || len(db.assignments) != 1 || !slices.Equal(db.assignments[101], db.specialties) {
+		t.Fatalf("справочник или назначения: %+v, %+v", ai.asked[2].Specialties, db.assignments)
+	}
+	done, err := readJournal(c.journal)
+	if err != nil || !slices.Equal(done[3].Subtopics[0].Specialties, db.specialties) || len(done[4].Subtopics[0].Specialties) != 0 {
+		t.Fatalf("журнал специальностей: %+v, %v", done, err)
+	}
 	if in := ai.asked[1]; len(in.Topics) != 2 || in.Topics[0].Subtopics[0].Name != "Сети" || in.Topics[1].Subtopics == nil {
 		t.Errorf("ИИ не видит темы и подтемы: %+v", in)
 	}
@@ -248,6 +284,43 @@ func TestClassifyRun(t *testing.T) {
 	}
 }
 
+func TestClassifyOptionalSpecialties(t *testing.T) {
+	c, db, _, _ := newTestClassifier(t, func(classifyInput) (classifyDecision, error) {
+		return classifyDecision{NeedSubtopic: yes(), New: []newSubtopic{
+			{TopicID: 1, Name: "История вычислений", SpecialtyIDs: []int64{}},
+			{TopicID: 1, Name: "Устройства", SpecialtyIDs: []int64{999}},
+		}}, nil
+	})
+	c.limit = 1
+	if err := c.run(context.Background()); err != nil || len(db.assignments) != 0 || !slices.Equal(db.questions[0].SubtopicIDs, []int64{101, 102}) {
+		t.Fatalf("подтемы без специальностей: %v, %v, %v", db.assignments, linked(db), err)
+	}
+}
+
+func TestClassifyConcurrentCreation(t *testing.T) {
+	c, db, ai, _ := newTestClassifier(t, sensibleReply)
+	db.questions = db.questions[2:3]
+	ai.reply = func(in classifyInput) (classifyDecision, error) {
+		db.subtopics = append(db.subtopics, subtopicRow{ID: 41, TopicID: 2, Name: "РЕПО"})
+		return sensibleReply(in)
+	}
+	if err := c.run(context.Background()); err != nil || len(db.assignments) != 0 || c.stats.created != 0 || !slices.Equal(db.questions[0].SubtopicIDs, []int64{41}) {
+		t.Fatalf("подтема из редактора: %v, %v, %v", db.assignments, linked(db), err)
+	}
+}
+
+func TestClassifySpecialtyWriteError(t *testing.T) {
+	c, db, _, out := newTestClassifier(t, sensibleReply)
+	db.specialtyErr = errors.New("сбой")
+	if err := c.run(context.Background()); err != nil || !strings.Contains(out.String(), "не удалось записать специальности") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	done, err := readJournal(c.journal)
+	if err != nil || !slices.Equal(db.questions[2].SubtopicIDs, []int64{101}) || len(done[3].Subtopics[0].Specialties) != 0 {
+		t.Fatalf("ошибка назначения: %v, %v, %v", linked(db), done, err)
+	}
+}
+
 func TestClassifyDryRunWritesNothing(t *testing.T) {
 	c, db, ai, out := newTestClassifier(t, sensibleReply)
 	c.dryRun = true
@@ -256,6 +329,9 @@ func TestClassifyDryRunWritesNothing(t *testing.T) {
 	}
 	if _, err := os.Stat(c.journal); db.writes != 0 || !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("записей в базу %d, журнал: %v", db.writes, err)
+	}
+	if !strings.Contains(out.String(), "специальность: Владелец продукта") {
+		t.Errorf("не показано предложение ИИ: %s", out)
 	}
 	// новая подтема есть только в памяти, но следующий вопрос её видит — как в настоящем прогоне
 	if len(ai.asked) != 4 || ai.asked[3].Topics[0].Subtopics[0].Name != "РЕПО" || strings.Count(out.String(), "НОВАЯ") != 1 {
@@ -390,8 +466,8 @@ func TestSupabaseTables(t *testing.T) {
 	}
 
 	replies = []string{`[{"id":12,"topic_id":1,"name":"РЕПО","description":null}]`, ``}
-	sub, err := s.createSubtopic(ctx, 1, "РЕПО", "")
-	if r := got[len(got)-1]; err != nil || sub.ID != 12 || r.method != "POST" || r.prefer != "return=representation" || r.body != `{"name":"РЕПО","topic_id":1}` {
+	sub, created, err := s.createSubtopic(ctx, 1, "РЕПО", "")
+	if r := got[len(got)-1]; err != nil || !created || sub.ID != 12 || r.method != "POST" || r.prefer != "return=representation" || r.body != `{"name":"РЕПО","topic_id":1}` {
 		t.Fatalf("%+v %v %+v", sub, err, r)
 	}
 	if err := s.linkSubtopics(ctx, 5, []subtopicRow{sub}); err != nil {
@@ -401,9 +477,21 @@ func TestSupabaseTables(t *testing.T) {
 		t.Errorf("привязка: %+v", r)
 	}
 
+	replies = []string{`[{"id":8,"name":"Тестировщик"},{"id":15,"name":"Системный аналитик"}]`, ``}
+	specialties, err := s.listSpecialties(ctx)
+	if err != nil || len(specialties) != 2 || got[len(got)-1].uri != "/rest/v1/specialties?select=id,name&order=id.asc" {
+		t.Fatalf("справочник: %v, %v", specialties, err)
+	}
+	if err := s.linkSpecialties(ctx, sub.ID, specialties); err != nil {
+		t.Fatal(err)
+	}
+	if r := got[len(got)-1]; r.method != "POST" || r.uri != "/rest/v1/subtopic_specialties" || r.body != `[{"specialty_id":8,"subtopic_id":12},{"specialty_id":15,"subtopic_id":12}]` || !strings.Contains(r.prefer, "ignore-duplicates") {
+		t.Errorf("назначение специальностей: %+v", r)
+	}
+
 	// такую подтему только что добавили в редакторе
 	replies = []string{`{"code":"23505","message":"duplicate"}`, `[{"id":10,"topic_id":1,"name":"Учёт","description":null}]`}
-	if sub, err := s.createSubtopic(ctx, 1, "УЧЕТ", "x"); err != nil || sub.ID != 10 {
+	if sub, created, err := s.createSubtopic(ctx, 1, "УЧЕТ", "x"); err != nil || created || sub.ID != 10 {
 		t.Errorf("%+v, %v", sub, err)
 	}
 

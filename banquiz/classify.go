@@ -20,7 +20,7 @@ import (
 //
 // Вопросы по одному уходят в Gemini вместе с темами и подтемами этих тем. Модель решает, нужна
 // ли подтема; если нужна — выбирает из имеющихся, а когда ни одна не подходит — предлагает
-// новую. Программа создаёт новые подтемы и привязывает их к вопросу.
+// новую. Только для новых подтем модель может указать профильные специальности.
 //
 // Вопросы, у которых подтемы уже есть, и вопросы без тем пропускаются. Решения записываются в
 // журнал: «подтема не нужна» по базе не видно, и без журнала такие вопросы уходили бы в Gemini
@@ -36,10 +36,12 @@ var classifyRetryDelays = []time.Duration{5 * time.Second, 20 * time.Second, 60 
 
 type classifyDB interface {
 	listTopics(ctx context.Context) ([]topicRow, error)
+	listSpecialties(ctx context.Context) ([]specialtyRow, error)
 	listSubtopics(ctx context.Context, topicIDs []int64) ([]subtopicRow, error)
 	listQuestions(ctx context.Context) ([]questionRow, error)
 	getQuestion(ctx context.Context, id int64) (*questionRow, error)
-	createSubtopic(ctx context.Context, topicID int64, name, description string) (subtopicRow, error)
+	createSubtopic(ctx context.Context, topicID int64, name, description string) (subtopicRow, bool, error)
+	linkSpecialties(ctx context.Context, subtopicID int64, specialties []specialtyRow) error
 	linkSubtopics(ctx context.Context, questionID int64, subs []subtopicRow) error
 }
 
@@ -78,9 +80,10 @@ type journalEntry struct {
 }
 
 type journalSubtopic struct {
-	ID    int64  `json:"id"`
-	Name  string `json:"name"`
-	IsNew bool   `json:"new"`
+	ID          int64          `json:"id"`
+	Name        string         `json:"name"`
+	IsNew       bool           `json:"new"`
+	Specialties []specialtyRow `json:"specialties,omitempty"`
 }
 
 // subtopicsCommand разбирает аргументы и возвращает код завершения программы.
@@ -177,11 +180,19 @@ func (c *classifier) run(ctx context.Context) error {
 		c.printf("Пробный прогон: ни в базу, ни в журнал ничего не записываем.")
 	}
 	defer c.summary()
+	if len(queue) == 0 {
+		return nil
+	}
+	specialties, err := c.db.listSpecialties(ctx)
+	if err != nil {
+		c.printf("Предупреждение: справочник специальностей недоступен (%v). Продолжаем без назначения специальностей.", err)
+		specialties = []specialtyRow{}
+	}
 
 	failures := 0
 	for i, q := range queue {
 		c.printf("\n[%d/%d] № %d: %s", i+1, len(queue), q.ID, q.Text)
-		err := c.classifyOne(ctx, q.ID)
+		err := c.classifyOne(ctx, q.ID, specialties)
 		if ctx.Err() != nil {
 			return errors.New("прервано. Запустите снова, чтобы продолжить")
 		}
@@ -221,7 +232,7 @@ type stopError struct{ error }
 
 func (e *stopError) Unwrap() error { return e.error }
 
-func (c *classifier) classifyOne(ctx context.Context, id int64) error {
+func (c *classifier) classifyOne(ctx context.Context, id int64, specialties []specialtyRow) error {
 	// Прогон долгий: за это время вопрос могли изменить, а подтемы — добавить (в том числе мы
 	// сами на прошлых вопросах). Поэтому всё читаем заново перед каждым вопросом.
 	q, err := c.db.getQuestion(ctx, id)
@@ -244,6 +255,7 @@ func (c *classifier) classifyOne(ctx context.Context, id int64) error {
 	subtopics = append(subtopics, c.drafts...)
 
 	in := buildClassifyInput(*q, topics, subtopics)
+	in.Specialties = specialties
 	d, err := c.ask(ctx, in)
 	if err != nil {
 		return err
@@ -260,12 +272,16 @@ func (c *classifier) classifyOne(ctx context.Context, id int64) error {
 		}
 	}
 	for _, n := range d.New {
-		s, err := c.create(ctx, n)
+		s, created, err := c.create(ctx, n)
 		if err != nil {
 			return fmt.Errorf("подтема «%s» не создана: %w", n.Name, err)
 		}
 		link = append(link, s)
-		entry.Subtopics = append(entry.Subtopics, journalSubtopic{ID: s.ID, Name: s.Name, IsNew: true})
+		record := journalSubtopic{ID: s.ID, Name: s.Name, IsNew: created}
+		if created {
+			record.Specialties = c.assignSpecialties(ctx, s, n.SpecialtyIDs, specialties)
+		}
+		entry.Subtopics = append(entry.Subtopics, record)
 	}
 	if len(link) > 0 && !c.dryRun {
 		if err := c.db.linkSubtopics(ctx, q.ID, link); err != nil {
@@ -282,18 +298,36 @@ func (c *classifier) classifyOne(ctx context.Context, id int64) error {
 	return nil
 }
 
-func (c *classifier) create(ctx context.Context, n newSubtopic) (subtopicRow, error) {
+func (c *classifier) assignSpecialties(ctx context.Context, s subtopicRow, ids []int64, catalog []specialtyRow) []specialtyRow {
+	// Обходим справочник, чтобы отбросить неизвестные и повторяющиеся id из ответа.
+	var selected []specialtyRow
+	for _, sp := range catalog {
+		if slices.Contains(ids, sp.ID) {
+			selected = append(selected, sp)
+		}
+	}
+	if c.dryRun || len(selected) == 0 {
+		return selected
+	}
+	if err := c.db.linkSpecialties(ctx, s.ID, selected); err != nil {
+		c.printf("  предупреждение: не удалось записать специальности для «%s»: %v", s.Name, err)
+		return nil
+	}
+	return selected
+}
+
+func (c *classifier) create(ctx context.Context, n newSubtopic) (subtopicRow, bool, error) {
 	if !c.dryRun {
-		s, err := c.db.createSubtopic(ctx, n.TopicID, n.Name, n.Description)
-		if err == nil {
+		s, created, err := c.db.createSubtopic(ctx, n.TopicID, n.Name, n.Description)
+		if created {
 			c.stats.created++
 		}
-		return s, err
+		return s, created, err
 	}
 	c.stats.created++
 	s := subtopicRow{ID: -int64(len(c.drafts) + 1), TopicID: n.TopicID, Name: n.Name, Description: &n.Description}
 	c.drafts = append(c.drafts, s)
-	return s, nil
+	return s, true, nil
 }
 
 func (c *classifier) report(topics []topicRow, entry journalEntry, link []subtopicRow) {
@@ -312,6 +346,9 @@ func (c *classifier) report(topics []topicRow, entry journalEntry, link []subtop
 				what = "НОВАЯ подтема"
 			}
 			c.printf("  %s: %s / %s", what, names[s.TopicID], s.Name)
+			for _, sp := range entry.Subtopics[i].Specialties {
+				c.printf("    специальность: %s", sp.Name)
+			}
 		}
 	}
 	if entry.Reason != "" {

@@ -1,5 +1,5 @@
 -- =====================================================================================
--- banquiz, дополнение 010: партии командной игры «Снежный ком»
+-- banquiz, дополнение 010: партии командной игры «iTeam Lead»
 -- Запускать после 009_subtopics_editor.sql. Скрипт можно запускать повторно.
 --
 -- Партию ведёт сервер игры: держит её в памяти и после каждой перемены сохраняет сюда
@@ -31,7 +31,7 @@ create table if not exists banquiz.team_games (
 create index if not exists team_games_team_key_idx on banquiz.team_games (team_key, created_at desc);
 create index if not exists team_games_distance_idx on banquiz.team_games (distance desc);
 
-comment on table  banquiz.team_games               is 'Партии командной игры «Снежный ком»: снимок состояния и итог';
+comment on table  banquiz.team_games               is 'Партии командной игры «iTeam Lead»: снимок состояния и итог';
 comment on column banquiz.team_games.id            is 'ID партии. Он же секрет ссылки на игру: кто знает ID, может войти в команду';
 comment on column banquiz.team_games.team_key      is 'Название команды без регистра, «ё» и лишних пробелов: по нему ищутся прошлые партии команды';
 comment on column banquiz.team_games.team_size     is 'Сколько человек в команде заявил капитан (не меньше четырёх)';

@@ -1,47 +1,54 @@
-// Командная игра «Снежный ком»: лобби (#/play) и игровой экран (#/team/<id>).
+// Командная игра «iTeam Lead»: лобби (#/play) и игровой экран (#/team/<id>).
 // Правила и то, что видит каждый игрок, решает сервер (team.go); страница только показывает
 // партию и отправляет действия. О переменах узнаёт длинным опросом: запрос с номером версии
 // сервер держит, пока партия не изменится.
 
 import { h, fill, plural } from './dom.js';
-import { createBall, createTrack, ballRadius } from './snowball.js';
+import { createTrack, ballRadius } from './snowball.js';
+import { showRules } from './rules.js';
+import { mountAdHoc } from './adhoc.js';
+import { doorSounds } from './sounds.js';
+
+let upcomingIntro = null;
+function openNewGame(id, frame, audio) {
+  upcomingIntro = { id, rect: frame.getBoundingClientRect(), audio };
+  location.hash = `#/team/${id}`;
+}
 
 const NAME_KEY = 'banquiz.player_name';
-const GAMES_KEY = 'banquiz.team_games';
+const RULES_KEY = 'banquiz.team_rules'; // какие правила-сторис уже показаны: {id партии: [ключи]}
 const LETTERS = ['А', 'Б', 'В', 'Г'];
 
+// Правила раунда подробно показывают сторис (rules.js), здесь — название, награда и одна строка.
 const ROUNDS = [
   null,
-  {
-    title: 'Позовите того, кто знает', reward: 'S',
-    task: 'Один вопрос. Ответить может любой из команды — засчитывается первый ответ. Не уверены? Отправьте ссылку тому, кто знает.',
-  },
-  {
-    title: 'Договоритесь', reward: 'S + 1',
-    task: 'Один вопрос. Ответить должен каждый, и все — правильно. Ответов друг друга не видно: обсуждайте вслух.',
-  },
-  {
-    title: 'Соберите вопрос по частям', reward: 'S + 2',
-    task: 'Каждый видит только часть вопроса: кто-то текст, кто-то один вариант. Все видят, достался ли кому-нибудь правильный вариант. '
-      + 'Если нет — зовите в игру ещё людей. Если да — вычислите, какой вариант верный и у кого он: этот человек нажимает «Мой вариант — правильный».',
-  },
-  {
-    title: 'Четыре из четырёх', reward: 'S × 2',
-    task: 'Четыре вопроса: три простых и один сложный. Каждый отвечает на все четыре, и все ответы должны быть верными.',
-  },
-  {
-    title: 'Вопросы отдельно, ответы отдельно', reward: 'S × 3',
-    task: 'Одни видят только четыре вопроса, другие — по набору вариантов к вопросу, которого не видят. '
-      + 'Читайте вопросы вслух, а хранители наборов пусть выберут правильные варианты.',
-  },
-  {
-    title: 'Всё вперемешку', reward: 'S × 4',
-    task: 'Одни видят четыре вопроса, другие — все шестнадцать вариантов вперемешку. Выберите четыре правильных. Возможно, это невозможно.',
-  },
+  { title: 'Позовите того, кто знает', reward: 'S', tldr: 'Один вопрос на всех — засчитается первый ответ любого из вас.' },
+  { title: 'Договоритесь', reward: 'S + 1', tldr: 'Один вопрос — правильно должны ответить все. Кто как ответил, видно.' },
+  { title: 'Соберите вопрос по частям', reward: 'S + 2', tldr: 'У каждого кусочек вопроса — вычислите, у кого правильный вариант.' },
+  { title: 'Четыре из четырёх', reward: 'S × 2', tldr: 'Четыре вопроса — все отвечают на все, и без ошибок.' },
+  { title: 'Вопросы отдельно, ответы отдельно', reward: 'S × 3', tldr: 'Вопросы у одних, варианты у других — сопоставьте.' },
+  { title: 'Всё вперемешку', reward: 'S × 4', tldr: '16 вариантов вперемешку — выберите четыре правильных.' },
 ];
 const MASS_ROUNDS = new Set([2, 4, 5, 6]);
 
 // ------------------------------------------------------------------ помощники
+
+// Те же четыре шага, что в teamCatalog.generalPool. На сервере история
+// проверяется заново при создании партии, каталог лобби даёт предварительный счёт.
+export function teamPoolCounts(cat, selected) {
+  const profile = cat.questions.filter((q) => q.specialty_ids?.some((id) => selected.has(id)));
+  const topics = new Set(profile.flatMap((q) => q.links.map((link) => link.topic)));
+  const common = cat.questions.filter((q) => !q.specialty_ids?.length
+    && q.links.every((link) => !link.subtopics?.length)
+    && q.links.some((link) => topics.has(link.topic)));
+  const all = [...profile, ...common];
+  const count = (questions) => {
+    const choice = questions.filter((q) => q.kind === 'choice').length;
+    return { total: questions.length, choice, number: questions.length - choice };
+  };
+  const fresh = count(all.filter((q) => !q.asked));
+  return fresh.choice >= cat.need.choice && fresh.number >= cat.need.number ? fresh : count(all);
+}
 
 function fmt(v, digits = 1) {
   return Number(v).toLocaleString('ru-RU', { maximumFractionDigits: digits });
@@ -64,10 +71,18 @@ function save(key, v) {
   }
 }
 
-function rememberGame(id, team) {
-  const list = load(GAMES_KEY, []).filter((g) => g && g.id !== id);
-  list.unshift({ id, team, at: Date.now() });
-  save(GAMES_KEY, list.slice(0, 10));
+function rulesSeen(game, key) {
+  return (load(RULES_KEY, {})[game] || []).includes(key);
+}
+
+function markRulesSeen(game, ...keys) {
+  const all = load(RULES_KEY, {});
+  const list = new Set([...(all[game] || []), ...keys]);
+  delete all[game];
+  all[game] = [...list]; // недавние — в конце
+  const ids = Object.keys(all);
+  for (const old of ids.slice(0, Math.max(0, ids.length - 30))) delete all[old];
+  save(RULES_KEY, all);
 }
 
 function gameLink(id) {
@@ -95,6 +110,15 @@ function errorPanel(title, message, retry) {
 }
 
 // confirmButton: первое нажатие спрашивает «Точно?», второе — действует.
+// topicTags — темы и подтемы вопроса: «IT › Сети, Безопасность». Пусто — ничего.
+function topicTags(topics) {
+  if (!topics || topics.length === 0) return null;
+  return h('div', { class: 'qtopics' }, topics.map((t) =>
+    h('span', { class: 'qtopic' },
+      h('b', {}, t.name),
+      t.subtopics && t.subtopics.length ? [h('span', { class: 'qtopic-sep', 'aria-hidden': 'true' }, ' › '), t.subtopics.join(', ')] : null)));
+}
+
 function confirmButton(label, sure, onConfirm, { disabled = false, cls = 'btn primary' } = {}) {
   let timer = null;
   const btn = h('button', { class: cls, type: 'button', disabled }, label);
@@ -131,236 +155,305 @@ export function boardList(teams, empty) {
 
 // ------------------------------------------------------------------ лобби
 
-export function mountLobby(root, { api }) {
+function icon(name, size = 20) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('width', size);
+  svg.setAttribute('height', size);
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS(ns, 'use');
+  use.setAttribute('href', `lobby-icons.svg#${name}`);
+  svg.append(use);
+  return svg;
+}
+
+function counter(id, label, min, max, value) {
+  const input = h('input', { id, type: 'number', min, max, value, inputmode: 'numeric', required: true });
+  // Первый клик может поставить курсор уже после focus. Повторным можно редактировать одну цифру.
+  let firstClick = false;
+  input.addEventListener('pointerdown', () => { firstClick = document.activeElement !== input; });
+  input.addEventListener('focus', () => input.select());
+  input.addEventListener('click', () => {
+    if (firstClick) input.select();
+    firstClick = false;
+  });
+  function step(delta) {
+    return h('button', {
+      type: 'button', 'aria-label': `${delta > 0 ? 'Увеличить' : 'Уменьшить'} — ${label}`,
+      onclick: () => {
+        input.stepUp(delta);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      },
+    }, delta > 0 ? '+' : '−');
+  }
+  const minus = step(-1);
+  const plus = step(1);
+  function refresh() {
+    minus.disabled = input.valueAsNumber <= min;
+    plus.disabled = input.valueAsNumber >= max;
+  }
+  input.addEventListener('input', refresh);
+  if (min === 0) input.addEventListener('blur', () => {
+    if (input.value === '') {
+      input.value = '0';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  });
+  refresh();
+  return { input, el: h('div', { class: 'win-counter' }, minus, input, plus) };
+}
+
+// Заголовок захватывает указатель, даже когда мышь или палец выходит за его границы.
+function movableWindow(frame, bar) {
+  let x = 0, y = 0, drag = null;
+  function move(pointer) {
+    const r = frame.getBoundingClientRect();
+    const maxX = document.documentElement.clientWidth - r.width;
+    const maxY = document.documentElement.clientHeight - r.height;
+    const left = pointer ? pointer.clientX - drag.left : r.left;
+    const top = pointer ? pointer.clientY - drag.top : r.top;
+    x = maxX > 0 ? x + Math.max(0, Math.min(left, maxX)) - r.left : 0;
+    y = maxY > 0 ? y + Math.max(0, Math.min(top, maxY)) - r.top : 0;
+    frame.style.translate = `${x}px ${y}px`;
+  }
+  bar.addEventListener('pointerdown', (e) => {
+    if (!e.isPrimary || e.button !== 0 || e.target.closest('button, a')) return;
+    const r = frame.getBoundingClientRect();
+    drag = { id: e.pointerId, left: e.clientX - r.left, top: e.clientY - r.top };
+    bar.setPointerCapture(e.pointerId);
+  });
+  bar.addEventListener('pointermove', (e) => {
+    if (drag?.id === e.pointerId) move(e);
+  });
+  bar.addEventListener('lostpointercapture', () => { drag = null; });
+  // При загрузке списка игр и изменении размеров экрана окно должно оставаться доступным.
+  const observer = new ResizeObserver(() => {
+    if ((x || y) && frame.getClientRects().length) move();
+  });
+  observer.observe(frame);
+  observer.observe(document.documentElement);
+  return () => observer.disconnect();
+}
+
+// games отсортированы от новых к старым, last_team содержит только завершённую партию.
+// В браузере сохраняем только поля формы, без секретных ссылок и остальных данных игры.
+export function lobbySettings(cat, draft, fallbackName = '') {
+  const recent = cat.games?.[0] ?? cat.last_team;
+  const source = draft && typeof draft.team_name === 'string' && typeof draft.player_name === 'string'
+    && Array.isArray(draft.specialty_ids) && draft.specialty_ids.every(Number.isSafeInteger) ? draft : recent;
+  return {
+    team_name: source?.team_name ?? '',
+    player_name: source?.player_name ?? fallbackName,
+    specialty_ids: source?.specialty_ids ?? [],
+  };
+}
+
+export function mountLobby(root, { api, balance, userId }) {
   let alive = true;
-  const st = { cat: null, topics: new Set(), subs: new Set(), open: new Set(), busy: false };
+  const dialog = h('dialog', { class: 'win-frame win-dialog', 'aria-labelledby': 'win-caption' });
+  const body = h('div', { class: 'win-body' });
+  const close = h('a', { class: 'win-button win-close', href: '#/', title: 'В меню', 'aria-label': 'В меню' }, '×');
+  const help = h('button', { type: 'button', title: 'Справка', 'aria-label': 'Справка', onclick: showHelp }, '?');
+  const bar = h('header', { class: 'win-bar' }, icon('pc', 18), h('b', {}, 'iTeam Lead'), help, close);
+  const lobby = h('section', { class: 'win-frame lobby' }, bar,
+    h('div', { class: 'win-banner' },
+      h('img', { src: 'iTeam_Lead-clean.png', alt: 'iTeam Lead', width: 2170, height: 725 }),
+      h('p', {}, 'Тренажёр для тимлидов IT-команд')),
+    body, dialog);
+  fill(root, lobby);
+  const startup = new Audio('windows-98-startup.mp3');
+  const banjo = new Audio('adhoc.mp3');
+  const gestures = new AbortController();
+  function retryStartup() {
+    gestures.abort();
+    startup.play().catch(() => {}); // отказ в звуке не мешает игре
+  }
+  startup.play().catch((err) => {
+    // При прямом входе по ссылке браузер может ждать первого действия игрока.
+    if (!alive || err.name !== 'NotAllowedError') return;
+    window.addEventListener('click', retryStartup, { signal: gestures.signal });
+    window.addEventListener('keydown', retryStartup, { signal: gestures.signal });
+  });
+  const stopLobby = movableWindow(lobby, bar);
+  const caption = h('b', { id: 'win-caption' });
+  const dialogBar = h('header', { class: 'win-bar' }, icon('pc', 18), caption,
+    h('button', { class: 'win-close', 'aria-label': 'Закрыть', onclick: () => dialog.close() }, '×'));
+  const stopDialog = movableWindow(dialog, dialogBar);
+
+  function popup(title, content) {
+    caption.textContent = title;
+    fill(dialog, dialogBar, content,
+      h('button', { class: 'win-ok', onclick: () => dialog.close() }, 'OK'));
+    dialog.showModal();
+  }
+
+  function showHelp() {
+    popup('Как начать игру', h('div', { class: 'win-info' },
+      h('p', {}, 'Введите название команды и своё имя.'),
+      h('p', {}, 'Укажите количество людей каждой специальности, включая себя. Используйте кнопки − и + или введите числа с клавиатуры. Размер команды посчитается автоматически.'),
+      h('p', {}, 'В первом раунде узнайте ответ у коллеги и выберите вариант. После верного ответа появится секретная ссылка. Соберите по ней команду для вопроса на 10 секунд.'),
+      h('p', {}, 'В раундах, где отвечают все, каждый участник сверх четырёх увеличивает пройденное расстояние на 10%.')));
+  }
+
+  function showRanking() {
+    const content = h('div', { class: 'win-info' }, 'Загружаем рейтинг…');
+    popup('Рейтинг команд', content);
+    api('GET', '/api/team/leaderboard').then(
+      (res) => fill(content, boardList(res.teams, 'Пока ни одна команда не играла. Будьте первыми!')),
+      (e) => fill(content, e.message));
+  }
+
+  function showGames(games) {
+    const list = h('div', { class: 'win-info' });
+    if (!games.length) list.append('У вас пока нет игр.');
+    for (const g of games) {
+      const date = new Date(g.finished_at || g.updated_at).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
+      const result = g.finished_at ? `Завершена · ${fmt(g.distance)} м` : `Раунд ${g.round} из 6`;
+      list.append(h('a', { class: 'win-game', href: `#/team/${g.id}` },
+        h('b', {}, g.team_name), h('span', {}, result), h('small', {}, date)));
+    }
+    popup('Ваши игры', list);
+  }
 
   async function start() {
-    fill(root, loading('Загружаем темы…'));
+    fill(body, h('p', { class: 'win-loading', role: 'status' }, 'Загружаем состав команды…'));
+    let cat;
     try {
-      st.cat = await api('GET', '/api/team/catalog');
+      cat = await api('GET', '/api/team/catalog');
+      if (!cat.specialties?.length) throw new Error('В справочнике нет специальностей.');
     } catch (e) {
-      if (alive) fill(root, errorPanel('Не удалось открыть лобби', e.message, start));
+      if (alive) fill(body, h('div', { class: 'win-loading' }, h('p', {}, e.message),
+        h('button', { onclick: start }, 'Повторить')));
       return;
     }
-    if (alive) build();
+    if (alive) build(cat);
   }
   start();
-  return { destroy() { alive = false; } };
+  return {
+    destroy() {
+      alive = false;
+      gestures.abort();
+      startup.pause();
+      dialog.close();
+      stopLobby();
+      stopDialog();
+    },
+  };
 
-  function build() {
-    const cat = st.cat;
-    for (const t of cat.topics) {
-      st.topics.add(t.id); // по умолчанию выбрано всё
-      for (const s of t.subtopics) st.subs.add(s.id);
+  function build(cat) {
+    const settingsKey = `banquiz.team_settings.${userId}`;
+    const last = lobbySettings(cat, load(settingsKey, null), load(NAME_KEY, ''));
+    if (last.specialty_ids.length) save(settingsKey, last);
+    const team = h('input', { id: 'lobby-team', maxlength: cat.limits.team_name, autocomplete: 'off',
+      placeholder: 'Введите название', value: last.team_name, required: true });
+    const name = h('input', { id: 'lobby-name', maxlength: cat.limits.player_name, autocomplete: 'nickname',
+      placeholder: 'Как вас зовут?', value: last.player_name, required: true });
+    const roles = cat.specialties.map((sp) => {
+      const n = last.specialty_ids.filter((id) => id === sp.id).length;
+      const count = counter(`role-${sp.id}`, sp.name, 0, cat.max_size, n);
+      return { ...sp, count };
+    });
+    const total = h('strong', { 'aria-live': 'polite' });
+    const pool = h('span', {});
+    const status = h('p', { class: 'win-error', role: 'alert' });
+    const play = h('button', { class: 'win-start', type: 'submit' }, 'Начать игру');
+    const games = h('button', { class: 'win-shortcut', type: 'button', onclick: () => showGames(cat.games) },
+      icon('games', 80), h('span', {}, 'Ваши игры'));
+    const ranking = h('button', { class: 'win-shortcut', type: 'button', onclick: showRanking },
+      icon('cup', 80), h('span', {}, 'Рейтинг команд'));
+    const form = h('form', { class: 'win-form', onsubmit: create },
+      h('div', { class: 'win-heading' }, icon('team', 36), h('h1', {}, 'Моя команда')),
+      h('div', { class: 'win-fields' },
+        h('label', {}, 'Название команды', team),
+        h('label', {}, 'Ваше имя', name)),
+      h('div', { class: 'win-roster' },
+        h('div', { class: 'win-columns' }, h('span', {}, 'Специальность'), h('span', {}, 'Количество')),
+        roles.map((sp) => h('div', { class: 'win-role' },
+          h('label', { for: sp.count.input.id }, icon(sp.code, 20), sp.name),
+          sp.count.el))),
+      status,
+      h('div', { class: 'win-actions' }, h('div', { class: 'win-assigned' }, total,
+        h('span', {}, `От ${cat.min_size} до ${cat.max_size} человек, включая вас`)), play));
+
+    fill(body, h('div', { class: 'win-workspace' }, form,
+      h('nav', { class: 'win-links', 'aria-label': 'Игры и рейтинг' }, games, ranking)),
+      h('footer', { class: 'win-status' },
+        h('a', { href: '#/' }, '← Меню'), pool, h('span', {}, `Очки: ${fmt(balance || 0)}`)));
+
+    function settings() {
+      return {
+        team_name: team.value, player_name: name.value,
+        specialty_ids: roles.flatMap(sp => Array(sp.count.input.valueAsNumber).fill(sp.id)),
+      };
     }
-    const count = { topic: new Map(), sub: new Map(), general: new Map() };
-    const inc = (m, k) => m.set(k, (m.get(k) || 0) + 1);
-    for (const q of cat.questions) {
-      for (const l of q.links) {
-        inc(count.topic, l.topic);
-        if (l.subtopics.length === 0) inc(count.general, l.topic);
-        for (const s of l.subtopics) inc(count.sub, s);
+
+    function update(event) {
+      const selected = new Set();
+      let n = 0;
+      let invalidCount = false;
+      for (const sp of roles) {
+        const input = sp.count.input;
+        if (!input.validity.valid) invalidCount = true;
+        if (input.validity.valid && input.valueAsNumber > 0) {
+          selected.add(sp.id);
+          n += input.valueAsNumber;
+        }
       }
-    }
-
-    const teamInput = h('input', { class: 'input', id: 'lobby-team', maxlength: cat.limits.team_name, autocomplete: 'off', placeholder: 'Например, «Платёжный шлюз»' });
-    const sizeInput = h('input', { class: 'input size-input', id: 'lobby-size', type: 'number', min: cat.min_size, max: cat.max_size, value: cat.min_size, inputmode: 'numeric' });
-    const nameInput = h('input', { class: 'input', id: 'lobby-name', maxlength: cat.limits.player_name, autocomplete: 'nickname', value: load(NAME_KEY, '') });
-    const massNote = h('p', { class: 'hint' });
-    const tree = h('ul', { class: 'topic-tree' });
-    const ball = createBall();
-    const poolText = h('div', { class: 'pool-count' });
-    const poolParts = h('p', { class: 'muted small' });
-    const ready = h('p', { class: 'pool-ready' });
-    const status = h('div', { class: 'status-box', 'aria-live': 'polite' });
-    const startBtn = h('button', { class: 'btn primary start-btn', type: 'submit' }, 'Начать игру');
-
-    const matches = (q) => q.links.some((l) => (l.subtopics.length === 0
-      ? st.topics.has(l.topic)
-      : l.subtopics.some((s) => st.subs.has(s))));
-
-    function updateMass() {
-      const n = Math.max(cat.min_size, Number(sizeInput.value) || cat.min_size);
-      const mass = 1 + 0.1 * (n - cat.min_size);
-      massNote.textContent = n > cat.min_size
-        ? `Снежная масса ×${fmt(mass)}: каждый налипает на ком новым слоем. В раундах 2, 4, 5 и 6, где отвечают все, ком катится на ${Math.round((mass - 1) * 100)}% дальше — но ошибиться может любой.`
-        : `Снежная масса ×1. С каждым человеком сверх ${cat.min_size} ком тяжелеет на 10% и в раундах, где отвечают все, катится дальше.`;
-    }
-
-    function updatePool() {
-      let easy = 0, hard = 0, numbers = 0;
-      for (const q of cat.questions) {
-        if (!matches(q)) continue;
-        if (q.kind === 'number') numbers++;
-        else if (q.hard) hard++;
-        else easy++;
+      total.textContent = invalidCount ? 'Проверьте состав команды' : `В команде ${n} ${plural(n, 'человек', 'человека', 'человек')}`;
+      const { total: count, choice, number } = teamPoolCounts(cat, selected);
+      pool.textContent = `${count} ${plural(count, 'вопрос', 'вопроса', 'вопросов')}`;
+      status.textContent = '';
+      if (invalidCount) status.textContent = `Введите целые числа от 0 до ${cat.max_size}.`;
+      else if (n > cat.max_size) status.textContent = `В команде может быть не больше ${cat.max_size} человек.`;
+      else if (n >= cat.min_size) {
+        if (choice < cat.need.choice) status.textContent = `Нужно хотя бы ${cat.need.choice} вопросов с вариантами, доступно ${choice}.`;
+        else if (number < cat.need.number) status.textContent = `Нужно хотя бы ${cat.need.number} вопросов с числом, доступно ${number}.`;
       }
-      const pool = easy + hard + numbers;
-      const choice = easy + hard;
-      ball.update({ radius: ballRadius(pool, cat.questions.length, 0, { min: 34, max: 128, base: 34, poolPart: 94, perMember: 0 }), layers: 0 });
-      poolText.textContent = `${pool} ${plural(pool, 'вопрос', 'вопроса', 'вопросов')}`;
-      poolParts.textContent = `С вариантами: ${easy} ${plural(easy, 'простой', 'простых', 'простых')} и ${hard} ${plural(hard, 'сложный', 'сложных', 'сложных')}; с числом (пристрелочных): ${numbers}`;
-      const okChoice = choice >= cat.need.choice;
-      ready.className = `pool-ready ${okChoice ? 'ok' : 'bad'}`;
-      if (!okChoice) {
-        ready.textContent = `Для игры нужно хотя бы ${cat.need.choice} вопросов с вариантами, а выбрано ${choice}. Добавьте темы или подтемы.`;
-      } else if (numbers < cat.need.number) {
-        ready.textContent = `Хватит на игру. Пристрелочных вопросов в выбранных темах ${numbers} из ${cat.need.number}: остальные возьмём из других тем.`;
-      } else {
-        ready.textContent = 'Хватит на игру. Чем больше выборка, тем больше ком.';
-      }
-      startBtn.disabled = st.busy || !okChoice;
-    }
-
-    function topicItems(t) {
-      const items = t.subtopics.map((s) => ({ kind: 's', id: s.id }));
-      if ((count.general.get(t.id) || 0) > 0 || t.subtopics.length === 0) items.unshift({ kind: 't', id: t.id });
-      return items;
-    }
-    const isOn = (it) => (it.kind === 't' ? st.topics.has(it.id) : st.subs.has(it.id));
-    const setOn = (it, on) => {
-      const set = it.kind === 't' ? st.topics : st.subs;
-      if (on) set.add(it.id);
-      else set.delete(it.id);
-    };
-
-    function renderTree() {
-      fill(tree, cat.topics.map((t) => {
-        const items = topicItems(t);
-        const on = items.filter(isOn).length;
-        const box = h('input', { type: 'checkbox', checked: items.length > 0 && on === items.length });
-        box.indeterminate = on > 0 && on < items.length;
-        box.addEventListener('change', () => {
-          const all = on === items.length;
-          for (const it of items) setOn(it, !all);
-          setOn({ kind: 't', id: t.id }, !all);
-          changed();
-        });
-        const open = st.open.has(t.id);
-        const subCount = t.subtopics.length;
-        return h('li', { class: 'tt-topic' },
-          h('div', { class: 'tt-row' },
-            h('label', { class: 'check' }, box, h('span', { class: 'tt-name' }, t.name)),
-            h('span', { class: 'tt-count' }, count.topic.get(t.id) || 0),
-            subCount ? h('button', {
-              class: 'btn link tt-toggle', type: 'button', 'aria-expanded': String(open),
-              onclick: () => { if (open) st.open.delete(t.id); else st.open.add(t.id); renderTree(); },
-            }, `${open ? '▾' : '▸'} ${subCount} ${plural(subCount, 'подтема', 'подтемы', 'подтем')}`) : null),
-          open ? h('ul', { class: 'tt-subs' },
-            (count.general.get(t.id) || 0) > 0 ? subRow({ kind: 't', id: t.id }, 'Без подтемы', count.general.get(t.id), true) : null,
-            t.subtopics.map((s) => subRow({ kind: 's', id: s.id }, s.name, count.sub.get(s.id) || 0))) : null);
-      }));
-    }
-
-    function subRow(it, name, n, general = false) {
-      const box = h('input', { type: 'checkbox', checked: isOn(it), disabled: n === 0 });
-      box.addEventListener('change', () => { setOn(it, box.checked); changed(); });
-      return h('li', { class: `tt-sub${n === 0 ? ' empty' : ''}` },
-        h('label', { class: 'check' }, box, h('span', { class: general ? 'tt-general' : null }, name)),
-        h('span', { class: 'tt-count' }, n));
-    }
-
-    function changed() {
-      renderTree();
-      updatePool();
-    }
-
-    function setAll(on) {
-      for (const t of cat.topics) {
-        setOn({ kind: 't', id: t.id }, on);
-        for (const s of t.subtopics) setOn({ kind: 's', id: s.id }, on);
-      }
-      changed();
-    }
-
-    function showStatus(text) {
-      fill(status, text ? h('div', { class: 'status error' }, text) : null);
+      play.disabled = n < cat.min_size || !!status.textContent;
+      if (event && !invalidCount && n <= cat.max_size) save(settingsKey, settings());
     }
 
     async function create(e) {
       e.preventDefault();
-      const team = teamInput.value.trim();
-      const name = nameInput.value.trim();
-      const size = Number(sizeInput.value);
-      if (!team) { showStatus('Введите название команды'); teamInput.focus(); return; }
-      if (!Number.isInteger(size) || size < cat.min_size || size > cat.max_size) {
-        showStatus(`В команде должно быть от ${cat.min_size} до ${cat.max_size} человек`);
-        sizeInput.focus();
+      if (play.disabled) return;
+      const teamName = team.value.trim();
+      const playerName = name.value.trim();
+      if (!teamName || !playerName) {
+        status.textContent = !teamName ? 'Введите название команды.' : 'Введите своё имя.';
+        (!teamName ? team : name).focus();
         return;
       }
-      if (!name) { showStatus('Введите ваше имя: его увидит команда'); nameInput.focus(); return; }
-      showStatus(null);
-      st.busy = true;
-      startBtn.disabled = true;
-      startBtn.textContent = 'Лепим ком…';
+      const setup = { ...settings(), team_name: teamName, player_name: playerName };
+      form.inert = true;
+      play.disabled = true;
+      play.textContent = 'Создаём игру…';
       try {
         const res = await api('POST', '/api/team/games', {
-          team_name: team, team_size: size, player_name: name,
-          topic_ids: [...st.topics], subtopic_ids: [...st.subs],
+          ...setup, team_size: setup.specialty_ids.length,
         });
-        save(NAME_KEY, name);
-        rememberGame(res.id, team);
-        location.hash = `#/team/${res.id}`;
+        if (!alive) return;
+        save(settingsKey, setup);
+        save(NAME_KEY, playerName);
+        openNewGame(res.id, lobby, banjo);
       } catch (err) {
-        showStatus(err.message);
-      } finally {
-        st.busy = false;
-        startBtn.textContent = 'Начать игру';
-        if (alive) updatePool();
+        if (!alive) return;
+        form.inert = false;
+        play.disabled = false;
+        play.textContent = 'Начать игру';
+        status.textContent = err.message;
       }
     }
 
-    sizeInput.addEventListener('input', updateMass);
-    const board = h('div', {}, loading('Загружаем рекорды…'));
-    const mine = load(GAMES_KEY, []).filter((g) => g && g.id).slice(0, 5);
-
-    fill(root,
-      h('section', { class: 'lobby' },
-        h('header', { class: 'lobby-head' },
-          h('h1', {}, 'Снежный ком'),
-          h('p', { class: 'muted' }, 'Командная игра на шесть раундов. Отвечайте вместе — и ком с релизом покатится дальше.')),
-        h('div', { class: 'lobby-grid' },
-          h('form', { class: 'panel lobby-form', onsubmit: create, novalidate: true },
-            h('div', { class: 'lobby-fields' },
-              h('label', { class: 'field', for: 'lobby-team' }, h('span', { class: 'label' }, 'Название команды'), teamInput),
-              h('label', { class: 'field', for: 'lobby-size' }, h('span', { class: 'label' }, 'Сколько вас'), sizeInput),
-              h('label', { class: 'field', for: 'lobby-name' }, h('span', { class: 'label' }, 'Ваше имя'), nameInput)),
-            massNote,
-            h('fieldset', { class: 'field' },
-              h('legend', {}, 'Темы и подтемы'),
-              h('div', { class: 'tt-tools' },
-                h('button', { class: 'btn link', type: 'button', onclick: () => setAll(true) }, 'Выбрать все'),
-                h('button', { class: 'btn link', type: 'button', onclick: () => setAll(false) }, 'Снять все')),
-              tree),
-            status,
-            startBtn),
-          h('aside', { class: 'panel lobby-ball' },
-            h('div', { class: 'ball-stage' }, ball.el),
-            poolText, poolParts, ready)),
-        mine.length ? h('section', { class: 'panel lobby-mine' },
-          h('h2', {}, 'Ваши игры'),
-          h('ul', { class: 'mine-list' }, mine.map((g) =>
-            h('li', {}, h('a', { href: `#/team/${g.id}` }, g.team || 'Игра'),
-              h('span', { class: 'muted small' }, new Date(g.at).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' })))))) : null,
-        h('section', { class: 'panel lobby-board' },
-          h('h2', {}, 'Как далеко докатили ком другие команды'),
-          board)));
-
-    updateMass();
-    renderTree();
-    updatePool();
-    teamInput.focus();
-
-    api('GET', '/api/team/leaderboard').then(
-      (res) => { if (alive) fill(board, boardList(res.teams, 'Пока ни одна команда не играла. Будьте первыми!')); },
-      (e) => { if (alive) fill(board, h('p', { class: 'muted' }, e.message)); });
+    form.addEventListener('input', update);
+    update();
+    if (matchMedia('(pointer: fine)').matches) team.focus({ preventScroll: true });
   }
 }
 
 // ------------------------------------------------------------------ игровой экран
 
 export function mountTeamGame(root, { api, id }) {
+  const doors = doorSounds(id);
   let alive = true;
   let v = null; // последнее состояние партии
   let version = null;
@@ -368,10 +461,10 @@ export function mountTeamGame(root, { api, id }) {
   let flash = null; // ошибка последнего действия
   let flashTimer = null;
   let board = [];
-  let remembered = false;
   const drafts = {}; // введённое в поля: переживает перерисовку
-  const picks = {}; // раунд 1: выбранный, но ещё не отправленный вариант
+  const picks = {}; // раунды 1 и 2: выбранный, но ещё не отправленный вариант
   const keys = {};
+  let rules = null; // открытые правила-сторис
 
   const zones = {
     link: h('section', { class: 'tzone tz-link', 'aria-label': 'Ссылка и команда' }),
@@ -382,11 +475,34 @@ export function mountTeamGame(root, { api, id }) {
   const track = createTrack();
   const trackCaption = h('div', { class: 'track-caption' });
   zones.track.append(track.el, trackCaption);
-  fill(root, h('div', { class: 'tgame' }, zones.link, zones.round, zones.task, zones.track));
+  const game = h('div', { class: 'tgame' }, zones.link, zones.round, zones.task, zones.track);
+  let adhoc;
+  const intro = upcomingIntro?.id === id ? upcomingIntro : null;
+  upcomingIntro = null;
+  if (intro) showAdHoc(intro);
+  else fill(root, game);
   fill(zones.task, loading('Подключаемся к игре…'));
   poll();
 
-  return { destroy() { alive = false; clearTimeout(flashTimer); } };
+  return { destroy() { alive = false; clearTimeout(flashTimer); rules?.close(); adhoc?.destroy(); doors.stop(); } };
+
+  function showAdHoc(opening) {
+    adhoc = mountAdHoc(root, { opening, act, restart, joinForm, parseNumber, icon, link: gameLink(id), fmt });
+  }
+
+  async function restart(frame) {
+    if (busy || !v.restart) return;
+    const audio = new Audio('adhoc.mp3');
+    busy = true;
+    render();
+    try {
+      const res = await api('POST', '/api/team/games', v.restart);
+      if (alive) openNewGame(res.id, frame, audio);
+    } catch (e) {
+      busy = false;
+      if (alive) setFlash(e.message);
+    }
+  }
 
   // ---------------------------------------------------------------- связь
 
@@ -401,6 +517,8 @@ export function mountTeamGame(root, { api, id }) {
       } catch (e) {
         if (!alive) return;
         if (e.status === 404 || e.status === 403 || e.status === 401) {
+          doors.stop();
+          adhoc?.destroy();
           fill(root, errorPanel(e.status === 404 ? 'Игра не найдена' : 'Нет доступа', e.message));
           alive = false;
           return;
@@ -413,17 +531,52 @@ export function mountTeamGame(root, { api, id }) {
   }
 
   function apply(next) {
+    if (v && (next.version < version || (next.version === version && v.me != null && next.me == null))) return;
     const phaseChanged = !v || v.phase !== next.phase || v.round !== next.round;
+    doors.update(v, next);
     v = next;
     version = next.version;
-    if (next.me != null && !remembered) {
-      remembered = true;
-      rememberGame(id, next.team_name);
-    }
     if (flash && flash.startsWith('Связь')) flash = null;
-    document.title = `${next.team_name} — Снежный ком`;
+    document.title = `${next.team_name} — iTeam Lead`;
     render();
+    if (v.ad_hoc) return;
     if (phaseChanged) loadBoard();
+    showRulesOnce();
+  }
+
+  // ---------------------------------------------------------------- правила-сторис
+
+  // Сторис показываются сами, по разу на устройство: перед каждым раундом и перед первой
+  // пристрелкой. Тому, кто видит игру впервые, сначала — карточка о самой игре.
+  function rulesKey() {
+    if (v.phase === 'task') return `r${v.round}`;
+    if (v.phase === 'calibration') return 'cal';
+    return null;
+  }
+
+  function showRulesOnce() {
+    const key = rulesKey();
+    if (v.me == null || rules || !key || rulesSeen(id, key)) return;
+    openRules(key);
+  }
+
+  function openRules(key) {
+    rules?.close();
+    const intro = !rulesSeen(id, 'intro');
+    markRulesSeen(id, key, 'intro');
+    const cal = key === 'cal';
+    const r = ROUNDS[v.round];
+    rules = showRules({
+      deck: cal ? 'cal' : v.round,
+      heading: cal ? `Пристрелка после раунда ${v.round}` : `Раунд ${v.round} из 6 · ${r.title}`,
+      reward: cal ? null : `${r.reward} м${MASS_ROUNDS.has(v.round) ? ` × снежная масса ${fmt(v.multiplier)}` : ''}`,
+      task: v.me != null && v.phase === 'task' ? v.task : null,
+      intro,
+      onClose: () => {
+        rules = null;
+        if (alive && v) showRulesOnce(); // пока смотрели, мог начаться следующий этап
+      },
+    });
   }
 
   async function loadBoard() {
@@ -468,6 +621,16 @@ export function mountTeamGame(root, { api, id }) {
 
   function render() {
     if (!v) return;
+    if (v.ad_hoc) {
+      if (!adhoc) showAdHoc();
+      adhoc.render(v, busy, flash);
+      return;
+    }
+    if (adhoc) {
+      adhoc.destroy();
+      adhoc = null;
+      fill(root, game);
+    }
     renderLink();
     renderRound();
     renderTask();
@@ -561,11 +724,17 @@ export function mountTeamGame(root, { api, id }) {
         return [steps, h('h2', {}, 'Игра окончена'), h('p', { class: 'muted' }, 'Все шесть раундов позади. Посмотрите, как далеко докатили ком другие команды.')];
       }
       const mass = MASS_ROUNDS.has(v.round);
+      const cal = v.phase === 'calibration';
       return [
         steps,
         h('div', { class: 'zone-kicker' }, `Раунд ${v.round} из 6`),
-        h('h2', {}, r.title),
-        h('p', { class: 'round-task' }, r.task),
+        h('div', { class: 'round-head' },
+          h('h2', {}, r.title),
+          h('button', {
+            class: 'btn rules-btn', type: 'button',
+            onclick: () => openRules(cal ? 'cal' : `r${v.round}`),
+          }, cal ? '▶ Как работает пристрелка' : '▶ Как играть')),
+        h('p', { class: 'round-task' }, r.tldr),
         h('p', { class: 'round-reward' },
           'Пройдёте — ком покатится на ', h('b', {}, `${r.reward} м`),
           mass ? [' × снежная масса ', h('b', {}, `${fmt(v.multiplier)}`)] : null,
@@ -599,6 +768,7 @@ export function mountTeamGame(root, { api, id }) {
 
   function renderTask() {
     if (!v) return;
+    if (v.ad_hoc) return adhoc.render(v, busy, flash);
     // присутствие игроков здесь не показывается: из-за него задание не перерисовываем
     const members = v.members.map((m) => [m.id, m.name, m.done, m.role]);
     const key = JSON.stringify([v.phase, v.round, v.me, v.task, v.calibration, v.result, members, v.need_members,
@@ -646,12 +816,20 @@ export function mountTeamGame(root, { api, id }) {
 
   // ---------------------------------------------------------------- задания раундов
 
-  function options(opts, { selected, onPick, disabled = false }) {
-    return h('div', { class: 'options' }, opts.map((text, i) =>
-      h('button', {
+  // options — кнопки вариантов. votes (раунд 2) — номера игроков, выбравших каждый вариант.
+  function options(opts, { selected, onPick, disabled = false, votes = null }) {
+    return h('div', { class: 'options' }, opts.map((text, i) => {
+      const who = votes ? votes[i] || [] : [];
+      return h('button', {
         class: `option${selected === i ? ' selected' : ''}`, type: 'button', disabled: disabled || busy,
         'aria-pressed': String(selected === i), onclick: () => onPick(i),
-      }, h('span', { class: 'option-letter' }, LETTERS[i]), h('span', { class: 'option-text' }, text))));
+      },
+      h('span', { class: 'option-letter' }, LETTERS[i]),
+      h('span', { class: 'option-body' },
+        h('span', { class: 'option-text' }, text),
+        who.length ? h('span', { class: 'option-votes' }, who.map((m) =>
+          h('span', { class: `vote${m === v.me ? ' me' : ''}` }, m === v.me ? 'вы' : nameOf(m)))) : null));
+    }));
   }
 
   function questionCard(q, no, extra) {
@@ -659,6 +837,7 @@ export function mountTeamGame(root, { api, id }) {
       h('div', { class: 'qcard-head' },
         no != null ? h('span', { class: 'qno' }, `Вопрос ${no}`) : null,
         q.hard ? h('span', { class: 'badge hard' }, 'сложный') : null),
+      topicTags(q.topics),
       h('p', { class: 'qtext' }, q.text),
       extra);
   }
@@ -688,7 +867,7 @@ export function mountTeamGame(root, { api, id }) {
             confirmButton('Ответить за команду', 'Точно? Нажмите ещё раз', () => act({ type: 'answer', question: 0, option: sel }), { disabled: sel == null || busy }),
             h('span', { class: 'muted small' }, 'Засчитается первый ответ любого из команды.')));
       }
-      case 2:
+      case 2: return answersBody(t);
       case 4:
         return h('div', { class: 'task' },
           h('div', { class: `qgrid${t.questions.length > 1 ? ' four' : ''}` }, t.questions.map((q, i) =>
@@ -703,11 +882,46 @@ export function mountTeamGame(root, { api, id }) {
     }
   }
 
+  // answersBody — раунд 2: все отвечают на один вопрос и видят, кто как ответил. Последнему
+  // сначала показываем, что его ответ закроет раунд, и ждём подтверждения.
+  function answersBody(t) {
+    const q = t.questions[0];
+    const draft = picks[2] ?? null;
+    const rest = v.members.filter((m) => !m.done);
+    const lastOne = !t.final && v.need_members === 0 && rest.length === 1 ? rest[0] : null;
+    return h('div', { class: 'task' },
+      t.final ? h('div', { class: 'status warn-box final-warn' },
+        h('b', {}, 'Вы отвечаете последним. '),
+        'После вашего ответа будут приняты ответы всей команды, и раунд закончится. ',
+        'Посмотрите, кто как ответил, и договоритесь, пока не поздно.') : null,
+      questionCard(q, null, options(q.options, {
+        selected: t.final ? draft : q.my,
+        votes: q.votes,
+        onPick: (o) => {
+          picks[2] = o; // если сервер скажет, что ответ последний, выбор останется
+          if (t.final) renderTask();
+          else act({ type: 'answer', question: 0, option: o });
+        },
+      })),
+      t.final
+        ? h('div', { class: 'task-actions' },
+          h('button', {
+            class: 'btn primary', type: 'button', disabled: draft == null || busy,
+            onclick: () => act({ type: 'answer', question: 0, option: draft, confirm: true }),
+          }, 'Ответить и принять ответы команды'),
+          draft == null ? h('span', { class: 'muted small' }, 'Сначала выберите вариант.') : null)
+        : h('p', { class: 'muted small' }, 'Ответы видны всей команде, правильный — нет. Свой ответ можно поменять, пока не ответили все.'),
+      waiting('Ответили', true),
+      lastOne ? h('p', { class: 'status warn-box' },
+        `Остался последний ответ — ${lastOne.name}. После него будут приняты ответы всей команды.`) : null);
+  }
+
   function partsBody(t) {
     const holders = (role) => v.members.filter((m) => m.role === role).map((m) => m.name);
     const mine = t.part_kind === 'question'
       ? h('div', { class: 'part question' },
         h('div', { class: 'zone-kicker' }, 'Вам достался текст вопроса'),
+        topicTags(t.part_topics),
         h('p', { class: 'qtext' }, t.part_text),
         h('p', { class: 'muted small' }, 'Прочитайте его команде: варианты ответа у других.'))
       : t.part_kind === 'option'
@@ -736,7 +950,7 @@ export function mountTeamGame(root, { api, id }) {
         ? h('p', { class: 'role-note' }, h('b', {}, 'Вы хранитель вариантов. '), 'К какому вопросу ваш набор — не сказано. Слушайте вопросы и выберите правильный вариант. Выбор можно менять, пока не выбрано во всех наборах.')
         : h('p', { class: 'role-note' }, h('b', {}, 'Вы видите вопросы. '), 'Читайте их вслух: варианты у хранителей наборов, и они выбирают ответ.'),
       t.questions ? h('ol', { class: 'qlist-plain' }, t.questions.map((q) =>
-        h('li', {}, q.text, q.hard ? h('span', { class: 'badge hard' }, 'сложный') : null))) : null,
+        h('li', {}, q.text, q.hard ? h('span', { class: 'badge hard' }, 'сложный') : null, topicTags(q.topics)))) : null,
       mySets.length ? h('div', { class: 'qgrid four' }, mySets.map((s) =>
         h('article', { class: 'qcard-game' },
           h('div', { class: 'qcard-head' }, h('span', { class: 'qno' }, `Набор ${s.label}`)),
@@ -756,7 +970,7 @@ export function mountTeamGame(root, { api, id }) {
         ? h('p', { class: 'role-note' }, h('b', {}, 'Вы видите все варианты. '), 'Выбор общий для всех, у кого варианты: договоритесь и отметьте ровно четыре правильных.')
         : h('p', { class: 'role-note' }, h('b', {}, 'Вы видите вопросы. '), 'Читайте их вслух: варианты вперемешку у других, и выбирают они.'),
       t.questions ? h('ol', { class: 'qlist-plain' }, t.questions.map((q) =>
-        h('li', {}, q.text, q.hard ? h('span', { class: 'badge hard' }, 'сложный') : null))) : null,
+        h('li', {}, q.text, q.hard ? h('span', { class: 'badge hard' }, 'сложный') : null, topicTags(q.topics)))) : null,
       holder ? h('div', { class: 'pool' }, t.pool.map((text, i) => {
         const on = selected.includes(i);
         return h('button', {
@@ -786,7 +1000,7 @@ export function mountTeamGame(root, { api, id }) {
     };
     return h('div', { class: 'task' },
       h('div', { class: 'banner ok' }, h('b', {}, 'Раунд пройден! '), 'Теперь пристрелочный вопрос: от него зависит, как далеко покатится ком.'),
-      questionCard({ text: c.text }, null,
+      questionCard({ text: c.text, topics: c.topics }, null,
         h('form', { class: 'estimate-row', onsubmit: submit },
           input,
           h('button', { class: 'btn primary', type: 'submit', disabled: busy }, c.my != null ? 'Изменить ответ' : 'Ответить'))),
@@ -810,6 +1024,7 @@ export function mountTeamGame(root, { api, id }) {
       if (res.number) {
         parts.push(h('section', { class: 'reveal' },
           h('div', { class: 'zone-kicker' }, 'Пристрелочный вопрос'),
+          topicTags(res.number.topics),
           h('p', { class: 'qtext' }, res.number.text),
           h('p', {}, 'Правильный ответ: ', h('b', {}, fmt(Number(res.number.correct), 6))),
           res.number.explanation ? h('p', { class: 'explain' }, res.number.explanation) : null,
@@ -825,6 +1040,7 @@ export function mountTeamGame(root, { api, id }) {
     parts.push(h('section', { class: 'reveal' },
       h('div', { class: 'zone-kicker' }, res.questions.length > 1 ? 'Вопросы раунда' : 'Вопрос раунда'),
       res.questions.map((q) => h('article', { class: 'reveal-q' },
+        topicTags(q.topics),
         h('p', { class: 'qtext' }, q.label ? h('span', { class: 'badge' }, `Набор ${q.label}`) : null, q.hard ? h('span', { class: 'badge hard' }, 'сложный') : null, ' ', q.text),
         h('p', {}, 'Правильный ответ: ', h('b', {}, q.correct)),
         q.explanation ? h('p', { class: 'explain' }, q.explanation) : null,

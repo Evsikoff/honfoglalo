@@ -2,7 +2,7 @@ package main
 
 // Партии командной игры живут в памяти сервера, а после каждой перемены (не чаще раза в
 // секунду) сохраняются в banquiz.team_games: оттуда их можно поднять после перезапуска, там же
-// таблица рекордов и вопросы, которые команде уже задавали. Нет таблицы (не выполнен
+// таблица рекордов и вопросы из прошлых игр участника. Нет таблицы (не выполнен
 // sql/010_team_games.sql) — игра всё равно идёт, только в памяти.
 //
 // Игроки узнают о переменах длинным опросом: запрос с номером версии ждёт до 25 секунд, пока
@@ -61,9 +61,10 @@ type teamBoardRow struct {
 
 // teamBackend — то, что игре нужно от базы (в тестах подменяется).
 type teamBackend interface {
+	teamHistory(ctx context.Context, userID string) ([]teamHistoryRow, error)
 	teamLogin(ctx context.Context, device string) (teamUser, error)
 	teamCatalog(ctx context.Context) (*teamCatalog, error)
-	teamAsked(ctx context.Context, key string) ([]int64, error)
+	teamAsked(ctx context.Context, userID string) (map[int64]bool, error)
 	teamSave(ctx context.Context, rec teamRecord) error
 	teamLoad(ctx context.Context, id string) (json.RawMessage, error) // nil — такой партии нет
 	teamBoard(ctx context.Context) ([]teamBoardRow, error)
@@ -173,11 +174,10 @@ func (h *teamHub) catalog(ctx context.Context) (*teamCatalog, error) {
 }
 
 type teamCreateInput struct {
-	TeamName    string  `json:"team_name"`
-	TeamSize    int     `json:"team_size"`
-	PlayerName  string  `json:"player_name"`
-	TopicIDs    []int64 `json:"topic_ids"`
-	SubtopicIDs []int64 `json:"subtopic_ids"`
+	TeamName   string `json:"team_name"`
+	TeamSize   int    `json:"team_size"`
+	PlayerName string `json:"player_name"`
+	teamSelection
 }
 
 func (h *teamHub) create(ctx context.Context, u teamUser, in teamCreateInput) (string, error) {
@@ -196,23 +196,28 @@ func (h *teamHub) create(ctx context.Context, u teamUser, in teamCreateInput) (s
 	if err != nil {
 		return "", err
 	}
-	asked := map[int64]bool{}
-	if !h.storeOff.Load() {
-		ids, err := h.backend.teamAsked(ctx, teamKey(team))
-		switch {
-		case errors.Is(err, errTeamStoreMissing):
-			h.noStore()
-		case err != nil:
-			log.Printf("team: прошлые вопросы команды: %v", err) // не страшно: вопросы могут повториться
+	sel := in.teamSelection
+	if sel.SpecialtyIDs != nil || (len(sel.TopicIDs) == 0 && len(sel.SubtopicIDs) == 0) {
+		if len(sel.SpecialtyIDs) != in.TeamSize {
+			return "", invalid("Укажите по одной специальности для каждого участника")
 		}
-		for _, id := range ids {
-			asked[id] = true
+		for _, id := range sel.SpecialtyIDs {
+			if !slices.ContainsFunc(cat.Specialties, func(sp catalogSpecialty) bool { return sp.ID == id }) {
+				return "", invalid("Неизвестная специальность. Обновите страницу")
+			}
 		}
+		sel = teamSelection{SpecialtyIDs: sel.SpecialtyIDs}
 	}
-	sel := teamSelection{TopicIDs: nonNil(in.TopicIDs), SubtopicIDs: nonNil(in.SubtopicIDs)}
+	asked, err := h.storedAsked(ctx, u.ID)
+	if err != nil {
+		return "", err
+	}
 	now := h.now()
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	// Два одновременных запуска одним игроком не должны пропустить
+	// первый вопрос соседней партии между проверкой и созданием.
+	h.addAskedLocked(u.ID, asked)
 	rounds, poolSize, err := drawDeck(cat, sel, asked, h.rng)
 	if err != nil {
 		return "", err
@@ -222,11 +227,111 @@ func (h *teamHub) create(ctx context.Context, u teamUser, in teamCreateInput) (s
 	return g.ID, nil
 }
 
-func nonNil(ids []int64) []int64 {
-	if ids == nil {
-		return []int64{}
+func (h *teamHub) storedAsked(ctx context.Context, userID string) (map[int64]bool, error) {
+	var asked map[int64]bool
+	if !h.storeOff.Load() {
+		var err error
+		asked, err = h.backend.teamAsked(ctx, userID)
+		switch {
+		case errors.Is(err, errTeamStoreMissing):
+			h.noStore()
+		case err != nil:
+			return nil, err
+		}
 	}
-	return ids
+	if asked == nil {
+		asked = make(map[int64]bool)
+	}
+	return asked, nil
+}
+
+func (h *teamHub) asked(ctx context.Context, userID string) (map[int64]bool, error) {
+	asked, err := h.storedAsked(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.addAskedLocked(userID, asked)
+	return asked, nil
+}
+
+// История создателя включает его участие в чужих партиях. Заданные вопросы
+// только накапливаются, поэтому объединяем снимки из базы и памяти по ID вопроса.
+func (h *teamHub) addAskedLocked(userID string, asked map[int64]bool) {
+	for _, g := range h.games {
+		if g.memberByUser(userID) != nil {
+			g.markAsked(asked)
+		}
+	}
+}
+
+// В истории есть секретные ссылки. Строку видит только участник этой партии.
+type teamHistoryRow struct {
+	ID           string     `json:"id"`
+	TeamName     string     `json:"team_name"`
+	TeamSize     int        `json:"team_size"`
+	PlayerName   string     `json:"player_name"`
+	SpecialtyIDs []int64    `json:"specialty_ids,omitempty"`
+	Round        int        `json:"round"`
+	Distance     float64    `json:"distance"`
+	UpdatedAt    time.Time  `json:"updated_at"`
+	FinishedAt   *time.Time `json:"finished_at,omitempty"`
+}
+
+func (g *teamGame) historyRow(userID string) (teamHistoryRow, bool) {
+	m := g.memberByUser(userID)
+	if m == nil || m.Removed {
+		return teamHistoryRow{}, false
+	}
+	var finished *time.Time
+	if g.Phase == phaseFinished {
+		finished = g.FinishedAt
+		if finished == nil {
+			updated := g.UpdatedAt
+			finished = &updated
+		}
+	}
+	return teamHistoryRow{
+		ID: g.ID, TeamName: g.TeamName, TeamSize: g.TeamSize, PlayerName: m.Name,
+		SpecialtyIDs: g.Selection.SpecialtyIDs, Round: g.Round, Distance: g.Distance,
+		UpdatedAt: g.UpdatedAt, FinishedAt: finished,
+	}, true
+}
+
+// Объединяем сохранённые партии и ещё не записанные изменения из памяти.
+func (h *teamHub) history(ctx context.Context, userID string) ([]teamHistoryRow, *teamHistoryRow) {
+	byID := map[string]teamHistoryRow{}
+	if !h.storeOff.Load() {
+		rows, err := h.backend.teamHistory(ctx, userID)
+		if errors.Is(err, errTeamStoreMissing) {
+			h.noStore()
+		} else if err != nil {
+			log.Printf("team: история игр: %v", err)
+		}
+		for _, row := range rows {
+			byID[row.ID] = row
+		}
+	}
+	h.mu.Lock()
+	for id, g := range h.games {
+		if row, ok := g.historyRow(userID); ok {
+			byID[id] = row
+		} else {
+			delete(byID, id)
+		}
+	}
+	h.mu.Unlock()
+	rows := make([]teamHistoryRow, 0, len(byID))
+	var last *teamHistoryRow
+	for _, row := range byID {
+		rows = append(rows, row)
+		if row.FinishedAt != nil && (last == nil || row.FinishedAt.After(*last.FinishedAt)) {
+			last = &row
+		}
+	}
+	slices.SortFunc(rows, func(a, b teamHistoryRow) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+	return rows[:min(len(rows), 20)], last
 }
 
 func (h *teamHub) noStore() {
@@ -274,6 +379,7 @@ func (h *teamHub) game(ctx context.Context, id string) (*teamGame, error) {
 		return g, nil
 	}
 	h.games[id] = &loaded
+	h.armAdHoc(&loaded)
 	return &loaded, nil
 }
 
@@ -286,6 +392,11 @@ func (h *teamHub) seen(g *teamGame, m *teamMember, now time.Time) {
 	m.lastSeen = now
 	if !m.online {
 		m.online = true
+		if g.adHocRound() && g.Phase == phaseGather {
+			m.Avatar = h.rng.IntN(10000)
+			m.Ready = false
+			g.dirty = true
+		}
 		g.notify()
 	}
 }
@@ -307,6 +418,12 @@ func (h *teamHub) state(ctx context.Context, id string, u teamUser, since int64,
 	}
 	h.mu.Lock()
 	m := g.memberByUser(u.ID)
+	g.expireAdHoc(h.now())
+	if !wait && m != nil && m.online && !m.Removed && g.adHocRound() && g.Phase == phaseGather {
+		// Вход по ссылке (включая перезагрузку), а не фоновый опрос.
+		m.Avatar = h.rng.IntN(10000)
+		g.touch(h.now())
+	}
 	h.seen(g, m, h.now())
 	if wait && g.Version == since {
 		ch := g.changed
@@ -327,7 +444,8 @@ func (h *teamHub) state(ctx context.Context, id string, u teamUser, since int64,
 			m.lastSeen = h.now()
 		}
 	}
-	v := g.view(m, h.now())
+	// За время ожидания пользователь мог присоединиться в другом запросе.
+	v := g.view(g.memberByUser(u.ID), h.now())
 	h.mu.Unlock()
 	return v, ctx.Err()
 }
@@ -344,11 +462,15 @@ func (h *teamHub) join(ctx context.Context, id string, u teamUser, name string) 
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	now := h.now()
+	g.expireAdHoc(now)
 	m, err := g.join(u, name, now)
 	if err != nil {
 		return teamView{}, err
 	}
 	m.lastSeen, m.online = now, true
+	if g.adHocRound() {
+		m.Avatar, m.Ready = h.rng.IntN(10000), false
+	}
 	g.touch(now)
 	return g.view(m, now), nil
 }
@@ -362,11 +484,15 @@ func (h *teamHub) act(ctx context.Context, id string, u teamUser, a teamAction) 
 	defer h.mu.Unlock()
 	now := h.now()
 	m := g.memberByUser(u.ID)
+	g.expireAdHoc(now)
 	h.seen(g, m, now)
 	if err := g.act(m, a, now, h.rng); err != nil {
 		return teamView{}, err
 	}
 	g.touch(now)
+	if a.Type == "start_stage" {
+		h.armAdHoc(g)
+	}
 	return g.view(m, now), nil
 }
 

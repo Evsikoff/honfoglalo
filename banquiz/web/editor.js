@@ -6,14 +6,16 @@
 // Вкладка «Темы»: добавить, переименовать, удалить; у каждой темы — её подтемы.
 // Подтема принадлежит одной теме. У вопроса подтемы необязательны, и выбрать можно только
 // подтемы выбранных у него тем.
-// Вкладка «Загрузка из JSON»: скачать JSON-схему файла (с имеющимися темами) и загрузить по
-// ней сразу много вопросов.
+// Вкладка «Загрузка из JSON»: подготовить промпт для чата и загрузить вопросы из ответа или файла.
 // Вкладка «Статистика»: настройки партии из config, на сколько партий хватит активных
 // вопросов в выделенных темах, сколько активных вопросов в каждой теме и всего.
 // Длина текста вопроса и вариантов ответа ограничена (пределы приходят из базы).
 
 import { h, fill, plural } from './dom.js';
-import { IMPORT_MAX_QUESTIONS, SCHEMA_FILE_NAME, buildImportSchema, charCount, checkImport } from './bulk.js';
+import {
+  SCHEMA_FILE_NAME, buildImportSchema, charCount, checkImport,
+  PROMPT_STEP, PROMPT_MAX, promptCounts, buildImportPrompt, promptWarnings,
+} from './bulk.js';
 
 const KINDS = [
   { code: 'choice', label: 'С вариантами', short: 'Варианты' },
@@ -1067,8 +1069,7 @@ export function mountEditor(root, { api }) {
 
   // ---------------------------------------------------------------- вкладка «Загрузка из JSON»
   //
-  // 1. Скачать JSON-схему: формат файла, имеющиеся темы и сложности, пределы длины. Схему
-  //    можно отдать ИИ вместе с просьбой придумать вопросы.
+  // 1. Выбрать тему, подтему и размер партии, скопировать промпт вместе со схемой.
   // 2. Выбрать файл или вставить JSON: страница сразу проверяет каждый вопрос.
   // 3. Загрузить годные. Вопросы, текст которых уже есть в базе или выше в файле,
   //    пропускаются, поэтому исправленный файл можно загрузить целиком ещё раз.
@@ -1079,20 +1080,34 @@ export function mountEditor(root, { api }) {
   const IMPORT_FILE_MAX = 8 << 20; // больше сервер всё равно не примет
 
   let impPane = null;
-  let impInfo, impSchemaButtons, impSource, impFileName, impSummary, impActions, impLoadBtn, impStatusBox, impList;
+  let impSource, impFileName, impSummary, impActions, impLoadBtn, impStatusBox, impList;
+  let impTopic, impSubtopic, impCount, impPlan, impCopy, impPreview, impPrompt, impCopyStatus, impDownload;
+  let impWarnings;
   let impTimer = null;
 
   function importPane() {
     if (impPane) {
-      renderImportInfo();
+      refreshPromptTopics();
       return impPane;
     }
 
-    impInfo = h('div', { class: 'import-info' });
-    impSchemaButtons = [
-      h('button', { class: 'btn primary', onclick: downloadSchema }, 'Скачать JSON-схему'),
-      h('button', { class: 'btn', onclick: copySchema }, 'Копировать схему'),
-    ];
+    impTopic = h('select', { class: 'input', onchange: refreshPromptSubtopics });
+    impSubtopic = h('select', { class: 'input', onchange: renderPrompt });
+    impCount = h('input', {
+      class: 'input', type: 'number', inputmode: 'numeric', min: PROMPT_STEP, max: PROMPT_MAX,
+      step: PROMPT_STEP, value: PROMPT_STEP, required: true, oninput: renderPrompt,
+    });
+    const field = (label, input) => h('label', { class: 'field' }, h('span', { class: 'label' }, label), input);
+    const fields = h('div', { class: 'prompt-fields' },
+      field('Тема', impTopic), field('Подтема', impSubtopic), field('Вопросов каждого типа', impCount));
+    impPlan = h('div', { class: 'prompt-plan', 'aria-live': 'polite' });
+    impCopy = h('button', { class: 'btn primary', onclick: copyPrompt }, 'Копировать промпт');
+    impCopyStatus = h('span', { class: 'small', role: 'status' });
+    impPrompt = h('textarea', {
+      class: 'input import-source', rows: 10, readonly: true, spellcheck: 'false', 'aria-label': 'Промпт с JSON-схемой',
+    });
+    impPreview = h('details', { class: 'prompt-preview' }, h('summary', {}, 'Посмотреть промпт и JSON-схему'), impPrompt);
+    impDownload = h('button', { class: 'btn link', onclick: downloadSchema }, 'Скачать общую JSON-схему');
 
     const fileInput = h('input', {
       type: 'file', accept: '.json,application/json,text/plain', hidden: true,
@@ -1133,10 +1148,11 @@ export function mountEditor(root, { api }) {
     h('div', { class: 'import-actions' },
       h('button', { class: 'btn', onclick: () => fileInput.click() }, 'Выбрать файл…'),
       fileInput, impFileName,
-      h('span', { class: 'muted small' }, 'или перетащите его сюда, или вставьте текст ниже')),
+      h('span', { class: 'muted small' }, 'или перетащите его сюда'), h('span', { class: 'spacer' }), impDownload),
     impSource);
 
     impSummary = h('div', { class: 'import-summary-box' });
+    impWarnings = h('div', { class: 'prompt-warnings', role: 'status', hidden: true });
     impLoadBtn = h('button', { class: 'btn primary', onclick: uploadImport }, 'Загрузить');
     impActions = h('div', { class: 'import-actions' },
       impLoadBtn,
@@ -1148,28 +1164,67 @@ export function mountEditor(root, { api }) {
       h('h2', {}, h('span', { class: 'step-no', 'aria-hidden': 'true' }, no), title), content);
 
     impPane = h('div', { class: 'panel import' },
-      step('1', 'Скачайте JSON-схему', impInfo, h('div', { class: 'import-actions' }, impSchemaButtons)),
-      step('2', 'Выберите файл или вставьте JSON', drop),
-      step('3', 'Проверьте и загрузите', impSummary, impActions, impStatusBox, impList));
-    renderImportInfo();
+      step('1', 'Подготовьте промпт для чата', fields, impPlan,
+        h('div', { class: 'import-actions' }, impCopy, impCopyStatus), impPreview),
+      step('2', 'Вставьте ответ чата в формате JSON или выберите файл', drop),
+      step('3', 'Проверьте и загрузите', impSummary, impWarnings, impActions, impStatusBox, impList));
+    refreshPromptTopics();
     return impPane;
   }
 
-  function renderImportInfo() {
-    const n = st.topics.length;
-    const subs = st.subtopics.length;
-    const lim = st.limits;
-    const ready = n > 0 && !!lim;
-    fill(impInfo,
-      h('p', { class: 'muted' },
-        `В схеме — формат файла, ${fmt(n)} ${plural(n, 'имеющаяся тема', 'имеющиеся темы', 'имеющихся тем')}`,
-        subs ? ` и ${fmt(subs)} ${plural(subs, 'подтема', 'подтемы', 'подтем')}, ` : ', ',
-        `сложности (${st.difficulties.map((d) => d.name).join(', ')})`,
-        lim ? ` и пределы длины: текст вопроса — до ${lim.question_text} символов, вариант ответа — до ${lim.answer}` : '',
-        `. За один раз можно загрузить до ${IMPORT_MAX_QUESTIONS} вопросов. `,
-        'Отдайте схему ИИ вместе с просьбой придумать вопросы или заполните файл по ней сами.'),
-      n ? null : h('p', { class: 'hint accent' }, 'Сначала добавьте темы на вкладке «Темы»: у каждого загружаемого вопроса должна быть хотя бы одна.'));
-    for (const b of impSchemaButtons) b.disabled = !ready;
+  function refreshSelect(select, items, placeholder) {
+    const selected = select.value;
+    fill(select, h('option', { value: '' }, placeholder),
+      items.map((item) => h('option', { value: item.id }, item.name)));
+    select.disabled = !items.length;
+    if (items.some((item) => String(item.id) === selected)) select.value = selected;
+  }
+
+  function refreshPromptTopics() {
+    impDownload.disabled = !st.topics.length || !st.limits;
+    refreshSelect(impTopic, st.topics, st.topics.length ? 'Выберите тему' : 'Нет тем');
+    refreshPromptSubtopics();
+  }
+
+  function refreshPromptSubtopics() {
+    const subs = subtopicsOf(Number(impTopic.value));
+    refreshSelect(impSubtopic, subs, impTopic.value && !subs.length ? 'Нет подтем' : 'Выберите подтему');
+    renderPrompt();
+  }
+
+  function promptOptions() {
+    return {
+      topic: topicById(Number(impTopic.value)), subtopic: subtopicById(Number(impSubtopic.value)),
+      n: impCount.valueAsNumber, difficulties: st.difficulties, limits: st.limits,
+    };
+  }
+
+  function renderPrompt() {
+    const options = promptOptions();
+    const { n, topic } = options;
+    const counts = promptCounts(n);
+    impPrompt.value = buildImportPrompt(options);
+    impCopy.disabled = impPreview.hidden = !impPrompt.value;
+    impCopyStatus.textContent = '';
+    impCount.setAttribute('aria-invalid', String(!counts));
+    let warning = '';
+    if (!st.topics.length || (topic && impSubtopic.disabled)) warning = 'Добавьте тему и подтему на вкладке «Темы».';
+    else if (!st.limits || st.difficulties.length < 2) warning = 'Для промпта нужны пределы длины и два уровня сложности.';
+    else if (!counts) warning = `Введите число от ${PROMPT_STEP} до ${PROMPT_MAX} с шагом ${PROMPT_STEP} для точного соотношения 70/30.`;
+    fill(impPlan, warning ? h('span', { class: 'hint accent' }, warning) : [
+      h('strong', {}, `Всего ${counts.total} вопросов`),
+      h('span', {}, `С вариантами — ${n} (простых — ${counts.easy}, сложных — ${counts.hard})`),
+      h('span', {}, `С числом — ${n} (любая сложность)`),
+    ]);
+    renderPromptWarnings();
+  }
+
+  function renderPromptWarnings() {
+    const items = st.imp.result?.items;
+    const warnings = items && impPrompt.value ? promptWarnings(items, promptOptions()) : [];
+    impWarnings.hidden = !warnings.length;
+    fill(impWarnings, h('strong', {}, 'Есть отличия от промпта. '), warnings.join(' '),
+      ' Проверьте перед загрузкой. Редактор сохранит значения из JSON.');
   }
 
   function schemaText() {
@@ -1186,16 +1241,19 @@ export function mountEditor(root, { api }) {
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   }
 
-  async function copySchema(e) {
-    const btn = e.currentTarget;
-    const label = btn.textContent;
+  async function copyPrompt() {
+    const text = impPrompt.value;
+    if (!text) return;
     try {
-      await navigator.clipboard.writeText(schemaText());
-      btn.textContent = 'Скопировано';
+      await navigator.clipboard.writeText(text);
+      if (text === impPrompt.value) impCopyStatus.textContent = 'Скопировано. Вставьте промпт в чат.';
     } catch {
-      btn.textContent = 'Не удалось — скачайте файлом';
+      if (text !== impPrompt.value) return;
+      impPreview.open = true;
+      impPrompt.focus();
+      impPrompt.select();
+      impCopyStatus.textContent = 'Браузер запретил копирование. Скопируйте выделенный текст вручную.';
     }
-    setTimeout(() => { btn.textContent = label; }, 2000);
   }
 
   async function readImportFile(file) {
@@ -1233,6 +1291,7 @@ export function mountEditor(root, { api }) {
 
   function renderImportPreview() {
     const r = st.imp.result;
+    renderPromptWarnings();
     impActions.hidden = !r || !!r.empty || !!r.error;
     if (!r || r.empty) {
       fill(impSummary, h('p', { class: 'muted' }, 'Здесь появится проверка файла: какие вопросы готовы к загрузке, какие уже есть и где ошибки.'));

@@ -63,6 +63,23 @@ func (b teamSupabase) teamLogin(ctx context.Context, device string) (teamUser, e
 }
 
 func (b teamSupabase) teamCatalog(ctx context.Context) (*teamCatalog, error) {
+	var roles []struct {
+		catalogSpecialty
+		Links []struct {
+			SubtopicID int64 `json:"subtopic_id"`
+		} `json:"subtopic_specialties"`
+	}
+	if err := b.teamGet(ctx, "specialties?select=id,code,name,subtopic_specialties(subtopic_id)&order=id.asc", &roles); err != nil {
+		return nil, err
+	}
+	c := &teamCatalog{}
+	rolesBySub := map[int64][]int64{}
+	for _, role := range roles {
+		c.Specialties = append(c.Specialties, role.catalogSpecialty)
+		for _, link := range role.Links {
+			rolesBySub[link.SubtopicID] = append(rolesBySub[link.SubtopicID], role.ID)
+		}
+	}
 	var diffs []struct {
 		ID        int `json:"id"`
 		SortOrder int `json:"sort_order"`
@@ -120,7 +137,6 @@ func (b teamSupabase) teamCatalog(ctx context.Context) (*teamCatalog, error) {
 	if len(diffs) > 0 {
 		easiest = diffs[0].ID
 	}
-	c := &teamCatalog{}
 	topicOf := map[int64]int64{}
 	index := map[int64]int{}
 	for _, t := range topics {
@@ -160,6 +176,13 @@ func (b teamSupabase) teamCatalog(ctx context.Context) (*teamCatalog, error) {
 		default:
 			continue
 		}
+		for _, sub := range r.SubtopicIDs {
+			for _, id := range rolesBySub[sub] {
+				if !slices.Contains(q.SpecialtyIDs, id) {
+					q.SpecialtyIDs = append(q.SpecialtyIDs, id)
+				}
+			}
+		}
 		for _, t := range r.TopicIDs {
 			l := catalogLink{Topic: t, Subtopics: []int64{}}
 			for _, s := range r.SubtopicIDs {
@@ -174,19 +197,54 @@ func (b teamSupabase) teamCatalog(ctx context.Context) (*teamCatalog, error) {
 	return c, nil
 }
 
-func (b teamSupabase) teamAsked(ctx context.Context, key string) ([]int64, error) {
-	var rows []struct {
-		QuestionIDs []int64 `json:"question_ids"`
-	}
-	err := b.teamGet(ctx, "team_games?select=question_ids&order=created_at.desc&limit=50&team_key=eq."+url.QueryEscape(key), &rows)
-	if err != nil {
+func (b teamSupabase) teamHistory(ctx context.Context, userID string) ([]teamHistoryRow, error) {
+	// Фильтруем по участнику в JSONB, без загрузки вопросов и ответов.
+	member, _ := json.Marshal([]map[string]any{{"user_id": userID}})
+	removed, _ := json.Marshal([]map[string]any{{"user_id": userID, "removed": true}})
+	path := "team_games?select=id,team_name,team_size,round,distance,phase:status,updated_at,finished_at," +
+		"members:state->members,selection:state->selection&state->members=cs." + url.QueryEscape(string(member)) +
+		"&state->members=not.cs." + url.QueryEscape(string(removed))
+	var games []teamGame
+	if err := b.teamGet(ctx, path+"&order=updated_at.desc&limit=20", &games); err != nil {
 		return nil, err
 	}
-	var ids []int64
-	for _, r := range rows {
-		ids = append(ids, r.QuestionIDs...)
+	// Даже если все недавние партии ещё идут, нужна последняя завершённая.
+	if len(games) == 20 {
+		var last []teamGame
+		if err := b.teamGet(ctx, path+"&status=eq.finished&order=finished_at.desc.nullslast&limit=1", &last); err != nil {
+			return nil, err
+		}
+		games = append(games, last...)
 	}
-	return ids, nil
+	var rows []teamHistoryRow
+	for _, g := range games {
+		if row, ok := g.historyRow(userID); ok {
+			rows = append(rows, row)
+		}
+	}
+	return rows, nil
+}
+
+func (b teamSupabase) teamAsked(ctx context.Context, userID string) (map[int64]bool, error) {
+	// question_ids включает будущие раунды и пропущенные пристрелки.
+	// Читаем все партии участника, независимо от названия команды и лимита лобби.
+	member, _ := json.Marshal([]map[string]string{{"user_id": userID}})
+	base := "team_games?select=id,round,phase:state->>phase,rounds:state->rounds&state->members=cs." +
+		url.QueryEscape(string(member)) + "&order=id.asc&limit=50"
+	asked := make(map[int64]bool)
+	for path := base; ; {
+		var games []teamGame
+		if err := b.teamGet(ctx, path, &games); err != nil {
+			return nil, err
+		}
+		for i := range games {
+			games[i].markAsked(asked)
+		}
+		if len(games) < 50 {
+			return asked, nil
+		}
+		path = base + "&id=gt." + url.QueryEscape(games[len(games)-1].ID)
+	}
 }
 
 func (b teamSupabase) teamSave(ctx context.Context, rec teamRecord) error {

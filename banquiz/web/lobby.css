@@ -1,0 +1,189 @@
+/* Лобби iTeam Lead */
+.lobby-mode {
+  --face: #c0c0c0;
+  --raised: inset -1px -1px #000, inset 1px 1px #fff, inset -2px -2px #808080, inset 2px 2px #dfdfdf;
+  --sunken: inset -1px -1px #fff, inset 1px 1px #808080, inset -2px -2px #dfdfdf, inset 2px 2px #000;
+  --groove: inset -1px -1px #fff, inset 1px 1px #808080;
+  background: #008080;
+  color: #000;
+  font: 14px/1.3 Tahoma, 'MS Sans Serif', Arial, sans-serif;
+}
+
+.lobby-mode .topbar { display: none; }
+.lobby-mode main {
+  min-height: 100vh;
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 18px;
+}
+
+.win-frame {
+  background: var(--face);
+  box-shadow: var(--raised), 3px 4px #004c4c;
+  border: 0;
+  padding: 4px;
+  color: #000;
+}
+
+.lobby { width: min(100%, 820px); }
+.lobby svg { flex: none; shape-rendering: crispEdges; }
+.lobby button, .win-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font: inherit;
+  color: #000;
+  text-decoration: none;
+  background: var(--face);
+  border: 0;
+  border-radius: 0;
+  box-shadow: var(--raised);
+  padding: 5px 10px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.lobby button:disabled { color: #777; text-shadow: 1px 1px #fff; cursor: default; }
+.lobby button:active:enabled, .win-button:active { box-shadow: var(--sunken); }
+.lobby :is(button,a):focus-visible { outline: 1px dotted #000; outline-offset: -5px; }
+
+.win-bar {
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 4px 4px 6px;
+  background: linear-gradient(90deg, #000080, #1084d0);
+  color: white;
+}
+.win-bar b { margin: 0 auto 0 4px; font-size: 15px; }
+.win-bar :is(button,a) { width: 23px; height: 22px; padding: 0; font: bold 16px/1 Arial, sans-serif; }
+.win-bar .win-close { font-size: 21px; }
+.win-banner { margin: 7px 5px 0; background: #000; box-shadow: var(--sunken); padding: 7px; }
+.win-banner img { display: block; width: min(340px, 85%); height: auto; margin: auto; }
+.win-banner p {
+  padding-bottom: 6px;
+  color: #fff;
+  text-align: center;
+  font: clamp(16px, 5vw, 22px)/1.1 'IBM VGA', monospace;
+}
+.win-loading { display: grid; justify-items: center; gap: 16px; padding: 56px 10px; text-align: center; }
+
+.win-workspace { display: grid; grid-template-columns: minmax(0, 1fr) 156px; padding: 14px 12px 16px 18px; gap: 20px; }
+.win-heading { display: flex; align-items: center; gap: 10px; }
+.win-heading h1 { font-size: 21px; }
+.win-fields { display: grid; grid-template-columns: 1.3fr 1fr; gap: 14px; margin: 13px 0 16px; }
+.win-fields label { display: block; min-width: 0; }
+.lobby input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  border: 0;
+  border-radius: 0;
+  padding: 4px 8px;
+  box-shadow: var(--sunken);
+  font: inherit;
+  color: #000;
+  background: #fff;
+}
+.win-fields label input { margin-top: 5px; }
+.lobby input:focus { outline: 1px solid #000080; outline-offset: 0; }
+.win-counter { display: grid; grid-template-columns: 1fr 1.45fr 1fr; gap: 3px; }
+.win-counter button { padding: 0; font: bold 18px/1 Arial, sans-serif; }
+.win-counter input { appearance: textfield; text-align: center; padding: 2px; }
+.win-counter input::selection { color: white; background: #000080; }
+.win-counter input::-webkit-inner-spin-button, .win-counter input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+
+.win-roster { background: white; box-shadow: var(--sunken); padding: 2px; }
+.win-columns, .win-role { display: grid; grid-template-columns: minmax(0, 1fr) 134px; align-items: center; }
+.win-columns span { background: var(--face); box-shadow: var(--raised); padding: 5px 10px; }
+.win-columns span + span { text-align: center; }
+.win-role { min-height: 36px; }
+.win-role + .win-role { border-top: 1px solid #e1e1e1; }
+.win-role:focus-within, .win-role:hover { background: #e7effe; }
+.win-role label { display: flex; align-items: center; gap: 10px; padding: 5px 10px; }
+.win-role .win-counter { margin: 3px 10px; }
+.win-role input { height: 27px; }
+
+.win-actions { display: flex; gap: 16px; justify-content: space-between; align-items: center; margin-top: 14px; }
+.win-assigned { display: grid; gap: 3px; flex: 1; }
+.win-assigned span { font-size: 13px; }
+.lobby .win-start { min-height: 39px; width: 174px; gap: 12px; font-weight: bold; font-size: 15px; }
+.win-start:enabled { box-shadow: var(--raised), 0 0 0 1px #000; }
+.win-start::before {
+  content: "";
+  width: 14px;
+  height: 16px;
+  clip-path: polygon(0 0,25% 0,25% 12%,50% 12%,50% 25%,75% 25%,75% 38%,100% 38%,100% 62%,75% 62%,75% 75%,50% 75%,50% 88%,25% 88%,25% 100%,0 100%);
+  background: #009000;
+  filter: drop-shadow(1px 1px #000);
+}
+.win-start:disabled::before { background: #808080; }
+.win-error:not(:empty) { margin-top: 10px; color: #870000; }
+
+.win-links {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+  border-left: 1px solid #808080;
+  box-shadow: inset 1px 0 white;
+  padding-left: 10px;
+}
+.lobby .win-shortcut { flex-direction: column; box-shadow: none; padding: 10px 4px; gap: 7px; width: 100%; }
+.win-shortcut span { padding: 2px 4px; }
+.win-shortcut:is(:hover,:focus-visible) span { color: white; background: navy; }
+.win-status { display: flex; gap: 3px; margin: 0 3px 3px; font-size: 13px; }
+.win-status > * { box-shadow: var(--groove); padding: 5px 12px; }
+.win-status a { color: #000; text-decoration: none; }
+.win-status a:hover { text-decoration: underline; }
+.win-status span:first-of-type { flex: 1; }
+.win-status span:last-child { min-width: 116px; }
+
+.win-dialog { width: min(560px, 94vw); max-height: 85svh; box-shadow: var(--raised), 3px 4px #333; font: inherit; }
+.win-dialog::backdrop { background: #0003; }
+.win-info { max-height: 55svh; overflow-y: auto; padding: 10px; margin: 10px; box-shadow: var(--sunken); background: white; }
+.win-info p + p { margin-top: 12px; }
+.lobby .win-ok { display: flex; margin: 10px auto; width: 90px; }
+.win-game { display: grid; grid-template-columns: 1fr auto; padding: 8px; gap: 3px 8px; text-decoration: none; color: black; overflow-wrap: anywhere; }
+.win-game small { grid-column: 1 / -1; }
+.win-game + .win-game { border-top: 1px solid #ddd; }
+.win-game:is(:hover,:focus-visible) { color: white; background: navy; }
+.win-info .board li { grid-template-columns: 24px minmax(0, 1fr) 80px; grid-template-areas: "place name dist" "place bar bar" "place meta meta"; }
+.win-info .board li, .win-info .board-bar { border-radius: 0; }
+.win-info .board-bar i { background: navy; }
+
+@media (max-width: 790px) {
+  .lobby-mode main { padding: 10px; }
+  .win-workspace { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 10px; }
+  .win-links { flex-direction: row; gap: 8px; padding: 8px 0 0; border: 0; border-top: 1px solid #808080; box-shadow: inset 0 1px white; }
+  .lobby .win-shortcut { flex-direction: row; padding: 3px; gap: 4px; }
+  .win-shortcut svg { width: 48px; height: 44px; }
+}
+
+@media (max-width: 540px) {
+  .lobby-mode main { padding: 4px; }
+  .win-workspace { padding: 8px 5px; }
+  .win-banner { margin-top: 4px; padding: 4px; }
+  .win-banner img { width: 218px; }
+  .win-heading h1 { font-size: 18px; }
+  .win-fields { grid-template-columns: 1fr; gap: 7px; margin: 6px 0 10px; }
+  .lobby input { font-size: 16px; }
+  .win-role, .win-columns { grid-template-columns: minmax(0, 1fr) 116px; font-size: 13px; }
+  .win-role label { gap: 6px; padding: 5px 6px; }
+  .win-role .win-counter { margin: 3px 4px; }
+  .win-role input { height: 32px; }
+  .win-actions { margin-top: 10px; gap: 8px; }
+  .win-assigned span { font-size: 12px; }
+  .lobby .win-start { width: 46%; gap: 6px; padding: 6px 4px; font-size: 14px; }
+  .lobby .win-shortcut { font-size: 13px; }
+  .win-shortcut svg { width: 38px; height: 36px; }
+  .win-status { font-size: 12px; }
+  .win-status > * { padding: 5px 7px; }
+  .win-status span:last-child { min-width: 0; }
+}

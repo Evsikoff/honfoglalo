@@ -1,8 +1,8 @@
 package main
 
-// Запросы командной игры «Снежный ком» (правила — team.go, партии — team_hub.go):
+// Запросы командной игры «iTeam Lead» (правила — team.go, партии — team_hub.go):
 //
-//	GET  /api/team/catalog                    → темы, подтемы и вопросы без текстов: для лобби
+//	GET  /api/team/catalog                    → специальности, вопросы без текстов и история игрока
 //	POST /api/team/games          новая игра  → {id}
 //	GET  /api/team/games/{id}?v=N             → партия глазами игрока; с v ждёт перемен до 25 секунд
 //	POST /api/team/games/{id}/join {name}     → партия: игрок в команде
@@ -64,19 +64,27 @@ func writeTeamError(w http.ResponseWriter, what string, err error) {
 }
 
 type catalogQuestionView struct {
-	ID    int64         `json:"id"`
-	Kind  string        `json:"kind"`
-	Hard  bool          `json:"hard,omitempty"`
-	Links []catalogLink `json:"links"`
+	Asked        bool          `json:"asked,omitempty"`
+	SpecialtyIDs []int64       `json:"specialty_ids,omitempty"`
+	ID           int64         `json:"id"`
+	Kind         string        `json:"kind"`
+	Hard         bool          `json:"hard,omitempty"`
+	Links        []catalogLink `json:"links"`
 }
 
 func (a *app) teamCatalog(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.teamPlayer(w, r); !ok {
+	u, ok := a.teamPlayer(w, r)
+	if !ok {
 		return
 	}
 	c, err := a.team.catalog(r.Context())
 	if err != nil {
 		writeTeamError(w, "team catalog", err)
+		return
+	}
+	asked, err := a.team.asked(r.Context(), u.ID)
+	if err != nil {
+		writeTeamError(w, "team asked", err)
 		return
 	}
 	qs := make([]catalogQuestionView, 0, len(c.Questions))
@@ -85,15 +93,19 @@ func (a *app) teamCatalog(w http.ResponseWriter, r *http.Request) {
 		if links == nil {
 			links = []catalogLink{}
 		}
-		qs = append(qs, catalogQuestionView{ID: q.ID, Kind: q.Kind, Hard: q.Hard, Links: links})
+		qs = append(qs, catalogQuestionView{ID: q.ID, Kind: q.Kind, Hard: q.Hard, Links: links, SpecialtyIDs: q.SpecialtyIDs, Asked: asked[q.ID]})
 	}
 	topics := c.Topics
 	if topics == nil {
 		topics = []catalogTopic{}
 	}
+	games, last := a.team.history(r.Context(), u.ID)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"topics":    topics,
-		"questions": qs,
+		"specialties": c.Specialties,
+		"games":       games,
+		"last_team":   last,
+		"topics":      topics,
+		"questions":   qs,
 		"need": map[string]int{
 			"choice": teamNeedChoice, "easy": teamNeedEasy, "hard": teamNeedHard, "number": teamNeedNumber,
 		},

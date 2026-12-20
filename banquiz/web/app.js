@@ -1,8 +1,7 @@
-// Главная страница. При заходе входит по ID устройства (сервер вызывает
-// banquiz.user_auto_login), потом показывает меню, если привилегий больше одной,
-// а если одна — сразу её раздел.
+// Вход по ID устройства. На главной заставка запускается одновременно со входом.
 
 import { h, fill } from './dom.js';
+import { mountMenu } from './menu.js';
 import { mountEditor } from './editor.js';
 import { mountLobby, mountTeamGame } from './team.js';
 
@@ -64,10 +63,10 @@ export async function api(method, path, body) {
 
 // ------------------------------------------------------------------ разделы
 
-// Порядок здесь — порядок кнопок в меню
+// Порядок команд в меню
 const SECTIONS = [
-  { code: 'play', label: 'ИГРАТЬ', hash: '#/play', title: 'Снежный ком', render: renderPlay },
-  { code: 'manage_content', label: 'РЕДАКТИРОВАТЬ ВОПРОСЫ', hash: '#/editor', title: 'Редактор вопросов', render: renderEditor },
+  { code: 'play', key: 'F8', label: 'Играть', hash: '#/play', title: 'iTeam Lead', render: renderPlay },
+  { code: 'manage_content', key: 'Delete', label: 'Редактировать вопросы', hash: '#/editor', title: 'Редактор вопросов', render: renderEditor },
 ];
 
 const view = document.getElementById('view');
@@ -82,15 +81,22 @@ let currentHash = null;
 boot();
 
 async function boot() {
-  fill(view, h('div', { class: 'loading' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), 'Входим…'));
+  if (!location.hash || location.hash === '#/') {
+    show('#/', 'iTeam Lead', mountMenu);
+  } else {
+    document.body.classList.remove('bios-mode');
+    fill(view, h('div', { class: 'loading' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), 'Входим…'));
+  }
   try {
     user = await api('POST', '/api/login', { device_id: deviceId() });
   } catch (e) {
-    fill(view,
-      h('section', { class: 'panel narrow center' },
-        h('h1', {}, 'Не удалось войти'),
-        h('p', { class: 'muted' }, e.message),
-        h('button', { class: 'btn primary', onclick: boot }, 'Повторить')));
+    show('#/', 'Не удалось войти', (root) => {
+      fill(root,
+        h('section', { class: 'panel narrow center' },
+          h('h1', {}, 'Не удалось войти'),
+          h('p', { class: 'muted' }, e.message),
+          h('button', { class: 'btn primary', onclick: boot }, 'Повторить')));
+    });
     return;
   }
   balanceEl.textContent = Number(user.balance || 0).toLocaleString('ru-RU');
@@ -103,10 +109,6 @@ async function boot() {
     }
   });
   route();
-}
-
-function hasMenu() {
-  return user.user_privileges.length > 1;
 }
 
 function available() {
@@ -129,7 +131,7 @@ function route() {
   // игра по секретной ссылке: #/team/<id>
   const game = /^#\/team\/([0-9a-f-]{36})$/.exec(hash);
   if (game && sections.some((s) => s.code === 'play')) {
-    show(hash, 'Снежный ком', (root) => mountTeamGame(root, { api, id: game[1] }));
+    show(hash, 'iTeam Lead', (root) => mountTeamGame(root, { api, id: game[1] }));
     return;
   }
   if (section) {
@@ -140,10 +142,9 @@ function route() {
     location.replace('#/'); // нет такого раздела или нет права на него
     return;
   }
-  if (hasMenu() && sections.length > 0) {
-    show('#/', 'Меню', renderMenu);
-  } else if (sections.length === 1) {
-    location.replace(sections[0].hash);
+  if (sections.length > 0) {
+    if (!current?.setSections) show('#/', 'iTeam Lead', mountMenu);
+    current.setSections(sections);
   } else {
     show('#/', 'Нет доступа', renderNoAccess);
   }
@@ -152,22 +153,16 @@ function route() {
 function show(hash, title, render) {
   if (current && current.destroy) current.destroy();
   currentHash = hash;
+  document.body.classList.toggle('bios-mode', render === mountMenu);
+  document.body.classList.toggle('lobby-mode', render === renderPlay);
   current = render(view) || null;
-  menuLink.hidden = !(hasMenu() && hash !== '#/');
-  document.title = `${title} — BanQuiz`;
+  menuLink.hidden = hash === '#/';
+  document.title = title === 'iTeam Lead' ? title : `${title} — iTeam Lead`;
   window.scrollTo(0, 0);
 }
 
-function renderMenu(root) {
-  fill(root,
-    h('section', { class: 'menu' },
-      h('h1', {}, 'Что будем делать?'),
-      h('nav', { class: 'menu-buttons' },
-        available().map((s) => h('a', { class: 'btn big', href: s.hash }, s.label)))));
-}
-
 function renderPlay(root) {
-  return mountLobby(root, { api });
+  return mountLobby(root, { api, balance: user.balance, userId: user.user_id });
 }
 
 function renderEditor(root) {

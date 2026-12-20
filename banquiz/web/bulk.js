@@ -1,4 +1,4 @@
-// Массовая загрузка вопросов из JSON: схема файла и проверка файла перед загрузкой.
+// Массовая загрузка вопросов из JSON: промпт, схема файла и проверка перед загрузкой.
 // Здесь только расчёты, без страницы: editor.js показывает результат и отправляет вопросы
 // на сервер. Окончательно каждый вопрос проверяет база (sql/009_subtopics_editor.sql).
 
@@ -82,9 +82,9 @@ export function buildImportSchema({ topics, subtopics, difficulties, limits, now
 
   return {
     $schema: 'https://json-schema.org/draft/2020-12/schema',
-    title: 'BanQuiz: файл для массовой загрузки вопросов',
+    title: 'iTeam Lead: файл для массовой загрузки вопросов',
     description: [
-      'Файл загружается в редакторе вопросов BanQuiz, вкладка «Загрузка из JSON».',
+      'Файл загружается в редакторе вопросов iTeam Lead, вкладка «Загрузка из JSON».',
       'Это JSON-объект с массивом questions. Каждый элемент — вопрос с вариантами (kind = "choice") или вопрос с числом (kind = "number").',
       `Темы${split.length ? ', подтемы' : ''} и сложность пишите точно как в списках этой схемы: других в базе нет.`,
       `Текст вопроса — не длиннее ${limits.question_text} символов, каждый вариант ответа — не длиннее ${limits.answer}.`,
@@ -151,6 +151,90 @@ export function buildImportSchema({ topics, subtopics, difficulties, limits, now
       ],
     }],
   };
+}
+
+// ---------------------------------------------------------------- промпт для чата
+
+// 10 — минимальная партия с точной пропорцией 70/30. В одном файле два типа вопросов.
+export const PROMPT_STEP = 10;
+export const PROMPT_MAX = Math.floor(IMPORT_MAX_QUESTIONS / (2 * PROMPT_STEP)) * PROMPT_STEP;
+
+export function promptCounts(n) {
+  if (!Number.isInteger(n) || n < PROMPT_STEP || n > PROMPT_MAX || n % PROMPT_STEP) return null;
+  return { easy: n / 10 * 7, hard: n / 10 * 3, total: n * 2 };
+}
+
+// Для чата берём только обязательные поля импорта и одну пару тема/подтема.
+// Общая схема файла и проверка вручную подготовленных вопросов остаются шире.
+export function buildImportPrompt({ topic, subtopic, difficulties, limits, n }) {
+  const counts = promptCounts(n);
+  if (!topic || !subtopic || subtopic.topic_id !== topic.id || !counts || difficulties.length < 2 || !limits) return '';
+  // editor_list_difficulties возвращает уровни от простого к сложному.
+  const names = difficulties.map((d) => d.name);
+  const easy = names[0], hard = names.at(-1);
+  const str = (maxLength) => ({ type: 'string', minLength: 1, maxLength, pattern: '\\S' });
+  const answer = str(limits.answer);
+  const common = {
+    text: str(limits.question_text),
+    topics: { const: [topic.name] },
+    subtopics: { const: { [topic.name]: [subtopic.name] } },
+  };
+  const object = (properties) => ({
+    type: 'object', required: Object.keys(properties), additionalProperties: false, properties,
+  });
+  const choice = object({
+    kind: { const: 'choice' }, ...common, difficulty: { enum: [easy, hard] },
+    correct_answer: answer,
+    wrong_answers: { type: 'array', minItems: 3, maxItems: 3, uniqueItems: true, items: answer },
+  });
+  const number = object({
+    kind: { const: 'number' }, ...common, difficulty: { enum: names },
+    answer: { type: 'integer', minimum: 0 },
+  });
+  // Две точные квоты choice и общий размер массива оставляют ровно N мест для number.
+  const quota = (difficulty, count) => ({
+    contains: { properties: { kind: { const: 'choice' }, difficulty: { const: difficulty } } },
+    minContains: count, maxContains: count,
+  });
+  const schema = {
+    $schema: 'https://json-schema.org/draft/2020-12/schema',
+    ...object({ questions: {
+      type: 'array', minItems: counts.total, maxItems: counts.total,
+      items: { oneOf: [choice, number] },
+      allOf: [quota(easy, counts.easy), quota(hard, counts.hard)],
+    } }),
+  };
+
+  return [
+    `Придумай для викторины iTeam Lead ровно ${counts.total} разных вопросов на русском языке. Тема «${topic.name}», подтема «${subtopic.name}».`,
+    subtopic.description && `Содержание подтемы: ${subtopic.description}`,
+    `1. Сначала ${n} вопросов с четырьмя вариантами ответа (kind="choice"). Простых — ${counts.easy} (70%, difficulty=${JSON.stringify(easy)}), сложных — ${counts.hard} (30%, difficulty=${JSON.stringify(hard)}).`,
+    'Для простых проверь знание основ, для сложных — применение знаний в конкретной ситуации. Дай один однозначно правильный ответ и три правдоподобных неверных. Все четыре варианта должны различаться по смыслу и быть сопоставимы по длине. Без буквенных меток и нумерации.',
+    `2. Затем ${n} вопросов с числовым ответом (kind="number"). Ответ — натуральное число или 0. Запиши answer целым числом без кавычек и единиц измерения. Укажи единицу измерения в вопросе, если нужна. Сложность любая, поле difficulty обязательно, пропорции нет.`,
+    `Пиши кратко, с учётом пробелов. Ориентир для вопроса — до ${Math.min(90, limits.question_text)} символов, для варианта — до ${Math.min(24, limits.answer)}. Строгие пределы — ${limits.question_text} и ${limits.answer} соответственно.`,
+    'Используй проверяемые факты и однозначные условия. Не повторяй вопросы и не подсказывай ответ в других вопросах. Проверь вычисления, количество вопросов, сложность и длину строк.',
+    'Верни только один JSON-объект с массивом questions по схеме ниже. Запиши по одному вопросу в строке без отступов. В каждом вопросе укажи topics и subtopics точно как в const. Не возвращай саму схему, Markdown, комментарии или пояснения.',
+    JSON.stringify(schema),
+  ].filter(Boolean).join('\n\n');
+}
+
+// Сверяем весь ответ чата до удаления дублей. Обычные файлы могут отступать от задания.
+export function promptWarnings(items, { topic, subtopic, difficulties, n }) {
+  const counts = promptCounts(n);
+  const warnings = [];
+  const choices = items.filter((it) => it.kind === 'choice');
+  const numbers = items.filter((it) => it.kind === 'number');
+  const easy = choices.filter((it) => it.difficulty?.id === difficulties[0].id).length;
+  const hard = choices.filter((it) => it.difficulty?.id === difficulties.at(-1).id).length;
+  if (choices.length !== n || numbers.length !== n || easy !== counts.easy || hard !== counts.hard) {
+    warnings.push(`С вариантами — ${choices.length} (простых — ${easy}, сложных — ${hard}), с числом — ${numbers.length}.`);
+  }
+  const other = items.filter(({ topics }) => topics.length !== 1 || topics[0].name !== topic.name
+    || topics[0].subtopics.length !== 1 || topics[0].subtopics[0] !== subtopic.name);
+  const invalid = numbers.filter(({ correct }) => !Number.isInteger(correct) || correct < 0);
+  if (other.length) warnings.push(`Другая тема или подтема у № ${other.map((i) => i.no).join(', ')}.`);
+  if (invalid.length) warnings.push(`Нужно целое число от 0 у № ${invalid.map((i) => i.no).join(', ')}.`);
+  return warnings;
 }
 
 // ---------------------------------------------------------------- проверка файла

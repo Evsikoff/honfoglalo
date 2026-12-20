@@ -1,0 +1,197 @@
+/* Развёрнутое окно iTeam Lead */
+.adhoc-mode { overflow: hidden; }
+.adhoc-mode main { padding: 0; max-width: none; }
+.adhoc {
+  position: fixed; inset: 0; width: 100%; height: 100dvh;
+  display: flex; flex-direction: column; transform-origin: top left;
+  font-size: clamp(16px, 1.4vw, 19px); line-height: 1.45;
+}
+.adhoc .win-bar { cursor: auto; }
+.adhoc .win-bar b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adhoc .win-close { flex: none; }
+.ah-stage {
+  flex: 1; position: relative; overflow: auto; display: flex; flex-direction: column;
+  text-align: center; padding: 22px; overflow-wrap: anywhere;
+}
+.ah-stage > * { margin: auto; width: min(940px,100%); }
+.ah-stage h1 { font-size: clamp(23px, 2.4vw, 35px); text-wrap: balance; }
+.ah-stage .join { gap: 18px; }
+.ah-stage .join .muted { color: #333; }
+.ah-stage .join input { height: auto; min-height: 46px; }
+.ah-stage .join button { color: black; }
+.ah-error:not(:empty) { padding: 8px; background: white; color: #ab1515; font-weight: bold; text-align: center; }
+.adhoc button:hover:enabled { background: #d3d3d3; }
+.adhoc button:focus-visible { outline: 2px dotted #000080; }
+.adhoc .ah-action {
+  margin: 18px auto 2px; padding: 12px 25px; min-width: min(250px, 100%);
+  border: 1px solid black; font-weight: bold;
+}
+.adhoc .ah-action:enabled { color: #000080; }
+.ah-stage .ah-intro {
+  position: absolute; inset: 3px 0 0; width: auto; overflow: hidden; color: white;
+  display: grid; place-items: center; background-color: #030334;
+  background-image: radial-gradient(white 1px, transparent 1.5px), radial-gradient(#4b6eca 1px, transparent 1.5px);
+  background-size: 143px 107px, 53px 77px; background-position: 35px 22px, 20px 11px;
+}
+.ah-intro span {
+  position: absolute; white-space: nowrap; font: clamp(26px, 10vw, 154px)/1 'IBM VGA', monospace;
+  animation: ah-fly var(--flight) cubic-bezier(.28,.65,.48,1) both; text-shadow: 3px 3px #0005;
+}
+@keyframes ah-fly {
+  0% { transform: translate(-75vw, 28vh) rotate(-12deg) scale(.5); }
+  14% { transform: translate(-9vw, -13vh) rotate(-6deg) scale(.9); }
+  33% { transform: translate(10vw, 10vh) rotate(5deg) scale(.86); }
+  53% { transform: translate(-12vw, 18vh) rotate(-5deg) scale(.8); }
+  74% { transform: translate(11vw, -17vh) rotate(6deg) scale(.85); }
+  100% { transform: none; }
+}
+@media (prefers-reduced-motion: reduce) { .ah-intro span { animation: none; } }
+
+/* Первый вопрос */
+.ah-paper { background: white; padding: clamp(20px,4vw,50px); box-shadow: var(--sunken); }
+.ah-warning { color: var(--danger); font-weight: bold; margin-bottom: 24px; text-wrap: balance; }
+.ah-options { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px; margin: 16px 0 22px; }
+.adhoc .ah-options button {
+  text-align: left; gap: 15px; padding: 16px 20px; min-height: 78px;
+  justify-content: flex-start; font-weight: bold; font-size: clamp(17px, 1.6vw, 22px);
+}
+.ah-options b {
+  flex: none; display: grid; place-items: center; width: 36px; height: 36px;
+  color: #fff; background: #000080; font: 30px/1 'IBM VGA', monospace;
+}
+.ah-options button:nth-child(2) b { background: #007168; }
+.ah-options button:nth-child(3) b { background: #800080; }
+.ah-options button:nth-child(4) b { background: #9c3400; }
+.ah-hint { display: flex; align-items: center; justify-content: center; text-align: left; gap: 16px; padding: 18px 8px; box-shadow: var(--groove); font-size: .94em; }
+.ah-hint b { display: block; color: #000080; }
+.ah-end h1 { color: #850000; margin-bottom: 22px; }
+.ah-end strong, .ah-end a { display: block; margin-top: 16px; color: #000080; }
+
+/* Поздравление тимлида */
+.ah-stage .ah-congrats { width: min(660px,100%); }
+.ah-award {
+  padding: clamp(24px, 5vw, 48px) 18px; color: white; box-shadow: var(--sunken);
+  background: radial-gradient(ellipse at 50% 35%, #153cad, #00005c 75%);
+}
+.ah-trophy { display: inline-grid; position: relative; }
+.ah-trophy::before, .ah-trophy::after {
+  content: ''; position: absolute; width: 7px; height: 7px; top: 50%; left: 50%;
+  box-shadow: -94px -26px #ffdc27, 86px -42px #28e6ff, -78px 38px #ff759e, 96px 29px #67ffb1;
+}
+.ah-trophy::after { transform: rotate(17deg) scale(.93); }
+.ah-award h1 {
+  margin: 10px 0; color: #ffea65; text-shadow: 3px 3px #000036;
+  font: clamp(32px, 9vw, 68px)/1 'IBM VGA', monospace;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ah-trophy svg { animation: ah-win .55s ease-out; }
+  .ah-trophy::before, .ah-trophy::after { animation: ah-spark .7s ease-out 2; }
+  @keyframes ah-win { from { transform: translateY(14px) scale(.55); } 65% { transform: translateY(-5px) scale(1.1); } }
+  @keyframes ah-spark { from { scale: .65; opacity: .2; } 70% { scale: 1.15; } }
+}
+
+/* Подключение команды */
+.ah-gather h1 { margin-bottom: 14px; }
+.ah-link { display: flex; gap: 6px; margin: 18px auto; width: min(730px,100%); }
+.adhoc .ah-link input { height: 46px; color: #000080; }
+.ah-link button, .adhoc .join-row button { flex: none; white-space: nowrap; }
+.ah-roster { margin: 22px auto 0; text-align: left; box-shadow: var(--sunken); padding: 3px; background: #fff; }
+.ah-strip { background: #000080; color: white; display: flex; justify-content: space-between; gap: 8px; padding: 6px 12px; }
+.ah-strip b { flex: none; }
+.ah-seats { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(175px,100%),1fr)); padding: 14px; gap: 10px; max-height: 46dvh; overflow-y: auto; }
+.ah-seat { display: flex; flex-direction: column; align-items: center; padding: 12px 5px; background: #ededed; box-shadow: var(--raised); text-align: center; font-size: .93em; }
+.ah-seat span:last-child { font-size: .9em; }
+.ah-face {
+  display: grid; place-items: center; position: relative; font: 52px/1 'Segoe UI Emoji',sans-serif;
+  background: hsl(var(--hue) 77% 82%); box-shadow: var(--sunken); width: 82px; height: 78px; margin: 8px auto;
+}
+.ah-face i { position: absolute; left: 18px; top: -15px; font-size: 32px; font-style: normal; transform: rotate(-12deg); }
+.ah-empty, .ah-seat.offline { background: #fff; color: #666; border: 2px dashed #aaa; box-shadow: none; }
+.ah-empty .ah-face { font: 58px 'IBM VGA',monospace; color: #888; background: #ddd; }
+.ah-seat.offline .ah-face { filter: grayscale(1); }
+.ah-ready { color: #006338; font-weight: bold; }
+
+/* Никаких панелей во время десятисекундного отсчёта */
+.ah-timed .ah-stage { background: white; box-shadow: var(--sunken); }
+.ah-number h1 { font-size: clamp(26px, 3.2vw, 44px); }
+.ah-entry, .ah-time { width: min(445px,100%); margin: 32px auto 0; }
+.ah-entry { position: relative; display: flex; gap: 6px; }
+.adhoc .ah-entry input { font: 30px/1 'IBM VGA',monospace; height: 62px; padding: 6px 72px 6px 14px; }
+.ah-entry b { position: absolute; right: 80px; top: 50%; transform: translateY(-50%); color: #000080; pointer-events: none; }
+.adhoc .ah-entry button { flex: 0 0 62px; font: bold 34px/1 Arial,sans-serif; color: #000080; }
+.ah-time { margin-top: 8px; background: #ddd; }
+.ah-time div { background: #000080; height: 6px; transform-origin: left; }
+.urgent .ah-time div { background: var(--danger); }
+.urgent b { color: var(--danger); }
+
+/* Мишень, легенда и дробь */
+.ah-result > p { margin-top: 6px; }
+.ah-result h1 { font-size: clamp(20px,2vw,28px); }
+.ah-hits {
+  margin: 14px auto 0; padding: 22px; background: white; box-shadow: var(--sunken);
+  display: grid; grid-template-columns: 44% 1fr; align-items: center; gap: 16px;
+}
+.ah-board {
+  width: min(84%, 35dvh); min-width: min(225px,88%); aspect-ratio: 1; position: relative;
+  margin: 6px auto; border-radius: 50%; border: 2px solid #13134d;
+  container-type: inline-size;
+  background: linear-gradient(90deg, transparent 49.8%, #0005 50%, transparent 50.2%),
+    linear-gradient(transparent 49.8%, #0005 50%, transparent 50.2%),
+    radial-gradient(closest-side, #de3b32 19%, #ac2523 20%, #fff8df 20.5% 39%, #ea5040 40% 59%, #fff8df 60% 79%, #4368b6 80%);
+}
+.ah-hit { position: absolute; transform: translate(-50%, -50%); }
+.ah-hit .ah-dot { width: min(8.5cqw,25px); height: min(8.5cqw,25px); font-size: min(5cqw,14px); }
+.ah-hit.above span { top: auto; bottom: 100%; }
+.ah-board.inspect .ah-hit:not(.selected) { visibility: hidden; }
+.ah-board.inspect .ah-hit.selected span { display: block; }
+.ah-hit.compact span { display: none; }
+.ah-board:not(.inspect) .ah-hit.cluster .ah-dot { width: 7px; height: 7px; font-size: 0; }
+.ah-hit { max-width: 100%; }
+.ah-dot { display: grid; place-items: center; background: #000048; color: white; border-radius: 50%; width: 25px; height: 25px; font: bold 14px/1 Tahoma,sans-serif; box-shadow: 0 0 0 2px white, 2px 3px 0 #0005; }
+.ah-hit span {
+  position: absolute; top: 100%; left: 50%; transform: translateX(-50%); padding: 2px 5px;
+  background: #ffffd7; color: black; border: 1px solid black; font-size: 13px;
+  max-width: 98px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+}
+.ah-legend { max-height: 38dvh; overflow: auto; }
+.ah-row {
+  display: grid; grid-template-columns: 30px minmax(0,1fr) minmax(0,.68fr) 4.5em;
+  align-items: center; gap: 6px; padding: 9px 3px; font-size: .93em; text-align: right;
+}
+.ah-row + .ah-row { border-top: 1px solid #bbb; }
+.ah-row:focus, .ah-row:hover { background: #e4edff; outline: 1px dotted #000080; outline-offset: -2px; }
+.ah-row.ah-head { font-weight: bold; color: #444; padding-block: 4px; }
+.ah-head span { font-size: 13px; white-space: nowrap; }
+.ah-row.ah-head:hover { outline: none; background: none; }
+.ah-row span:first-of-type { text-align: left; }
+.ah-row.ah-head span:nth-child(2) { text-align: left; }
+.ah-row small { display: block; }
+.ah-row strong { color: #000080; }
+.ah-formula {
+  display: flex; justify-content: center; align-items: center; gap: 16px; padding: 10px;
+  color: white; background: #000080; font: clamp(22px, 2.4vw, 32px)/1 'IBM VGA',monospace;
+}
+.ah-formula b { font-weight: normal; white-space: nowrap; color: #ffea65; }
+.ah-formula > span { display: grid; font-size: .83em; }
+.ah-formula span span:first-child { border-bottom: 2px solid white; padding: 0 5px 4px; }
+.ah-formula span span:last-child { padding-top: 4px; }
+.ah-note { font-size: 14px; max-width: 760px; margin: auto; }
+@media (max-width: 720px) {
+  .ah-stage { padding: 16px 9px; }
+  .ah-options { grid-template-columns: 1fr; gap: 6px; margin: 10px 0; }
+  .adhoc .ah-options button { min-height: 56px; padding: 10px 12px; gap: 10px; }
+  .ah-options b { font-size: 24px; height: 28px; width: 28px; }
+  .ah-hint { padding: 12px; gap: 10px; }
+  .ah-hint svg { display: none; }
+  .ah-seats { grid-template-columns: 1fr 1fr; padding: 7px; gap: 6px; }
+  .ah-face { font-size: 39px; width: 62px; height: 58px; }
+  .ah-face i { font-size: 25px; left: 12px; }
+  .ah-gather h1 { font-size: 21px; }
+  .ah-hits { grid-template-columns: 100%; padding: 14px 9px 6px; }
+  .ah-board { width: min(72%, 230px); min-width: 0; margin: 12px auto; }
+  .ah-formula { gap: 6px; }
+  .ah-note { font-size: 13px; }
+  .ah-row { grid-template-columns: 26px minmax(0,1fr) minmax(0,.6fr) 66px; }
+  .ah-head span { font-size: 12px; }
+  .ah-entry input::placeholder { font-size: 22px; }
+}
