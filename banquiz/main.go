@@ -5,9 +5,14 @@
 //	SUPABASE_URL=https://<проект>.supabase.co SUPABASE_SERVICE_KEY=<секретный ключ> go run ./banquiz
 //
 // Потом: http://localhost:8790/
+//
+// Вторая команда размечает вопросы подтемами с помощью Gemini (classify.go):
+//
+//	go run ./banquiz subtopics -dry-run -limit 5
 package main
 
 import (
+	"context"
 	"embed"
 	"flag"
 	"io/fs"
@@ -21,6 +26,9 @@ import (
 var embeddedWeb embed.FS
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "subtopics" {
+		os.Exit(subtopicsCommand(os.Args[2:]))
+	}
 	addr := flag.String("addr", envOr("BANQUIZ_ADDR", ":8790"), "адрес, на котором слушает сервер")
 	webDir := flag.String("web", "", "отдавать страницу из этой папки, а не встроенную (удобно при разработке)")
 	flag.Parse()
@@ -46,7 +54,10 @@ func main() {
 		web, _ = fs.Sub(embeddedWeb, "web")
 	}
 
-	a := &app{db: db, static: http.FileServer(http.FS(web)), ai: ai}
+	team := newTeamHub(teamSupabase{db})
+	go team.run(context.Background())
+
+	a := &app{db: db, static: http.FileServer(http.FS(web)), ai: ai, team: team}
 	srv := &http.Server{
 		Addr:              *addr,
 		Handler:           a.routes(),

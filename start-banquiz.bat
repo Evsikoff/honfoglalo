@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title BanQuiz
+title iTeam Lead
 
 set "GO_CMD=go"
 where go >nul 2>&1
@@ -21,11 +21,11 @@ if not exist "%~dp0.env" (
     exit /b 1
 )
 
-echo Starting BanQuiz at http://localhost:8790/
+echo Starting iTeam Lead at http://localhost:8790/
 start "" /min powershell.exe -NoProfile -WindowStyle Hidden -Command "Start-Sleep -Seconds 3; Start-Process 'http://localhost:8790/'"
 
 "%GO_CMD%" run ./banquiz
 
 echo.
-echo BanQuiz server stopped.
+echo iTeam Lead server stopped.
 pause

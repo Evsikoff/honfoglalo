@@ -157,19 +157,6 @@ main { padding: 24px; max-width: 1280px; margin: 0 auto; }
 .btn.link { border: 0; background: none; padding: 4px 0; min-height: 0; color: var(--accent-text); font-weight: 600; }
 .btn.link:hover { text-decoration: underline; }
 
-.btn.big {
-  width: 100%;
-  min-height: 72px;
-  font-size: 20px;
-  letter-spacing: .04em;
-  border-width: 2px;
-  border-radius: 14px;
-  box-shadow: var(--shadow);
-}
-
-.btn.big:first-child { background: var(--accent); border-color: var(--accent); color: #fff; }
-.btn.big:first-child:hover { background: var(--accent-text); color: #fff; }
-
 .input {
   width: 100%;
   min-height: 38px;
@@ -223,9 +210,64 @@ select.input { padding-right: 28px; }
 
 /* ---------------------------------------------------------- меню */
 
-.menu { max-width: 440px; margin: 56px auto; text-align: center; }
-.menu h1 { margin-bottom: 28px; }
-.menu-buttons { display: grid; gap: 16px; }
+/* WebPlus IBM VGA 8x16 by VileR, CC BY-SA 4.0, см. WebPlus_IBM_VGA_8x16.LICENSE.txt */
+@font-face {
+  font-family: "IBM VGA";
+  src: url("WebPlus_IBM_VGA_8x16.woff") format("woff");
+  font-display: swap;
+}
+
+.bios-mode { background: #000; }
+.bios-mode .topbar { display: none; }
+.bios-mode main { max-width: none; padding: 0; }
+
+.bios {
+  min-height: 100vh;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: clamp(24px, 5vh, 64px) clamp(18px, 4vw, 84px);
+  color: #ddd;
+  font: clamp(20px, 2vw, 32px)/1.1 "IBM VGA", "Courier New", monospace;
+  text-shadow: 0 0 5px #fff3;
+}
+
+.bios::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(#0000 0 2px, #0002 2px 3px);
+}
+
+.bios img { width: min(34ch, 100%); height: auto; margin: 0 0 1em -0.75ch; }
+.bios h1 { color: #fff; font: inherit; text-wrap: balance; }
+.bios h1 span { white-space: nowrap; }
+.bios-details { display: flex; flex-direction: column; flex: 1; width: 100%; }
+.bios-checks { width: min(34ch, 100%); margin: 1.1em 0 1.6em; }
+.bios-checks p { display: flex; align-items: baseline; }
+.bios-checks p::after { content: ""; flex: 1; border-bottom: .1em dotted #aaa; margin: 0 1ch; }
+.bios-checks span { order: 1; }
+.bios nav { display: grid; justify-items: start; gap: .3em; }
+.bios a { display: flex; gap: 2ch; align-items: baseline; color: #fff; text-decoration: none; }
+.bios kbd { font: inherit; color: #ffda19; min-width: 5ch; }
+.bios a:is(:hover, :focus-visible) { color: #ffda19; outline: none; }
+.bios a:is(:hover, :focus-visible) kbd { color: #000; background: #ffda19; }
+.bios-cursor { width: 1ch; height: .14em; background: #eee; margin: 1em 0 2em; }
+.bios footer { margin-top: auto; color: #aaa; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .bios-cursor { animation: bios-blink 1s step-end infinite; }
+  @keyframes bios-blink { 50% { opacity: 0; } }
+}
+
+@media (max-width: 600px) {
+  .bios { font-size: clamp(18px, 5vw, 22px); }
+  .bios a { min-height: 44px; align-items: center; }
+  .bios nav { gap: 0; }
+  .bios footer { font-size: 16px; }
+}
 
 /* ---------------------------------------------------------- редактор */
 
@@ -431,7 +473,16 @@ select.input { padding-right: 28px; }
 .chip[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
 .chip[aria-pressed="true"] .chip-mark::before { content: "✓ "; }
 
+.chip.add { border-style: dashed; color: var(--accent-text); }
+
 .chip-add { display: flex; gap: 8px; max-width: 420px; margin-top: 4px; }
+
+/* подтемы в карточке: слева тема, справа её подтемы */
+.subtopic-group { display: grid; grid-template-columns: minmax(0, 150px) minmax(0, 1fr); gap: 6px 12px; align-items: start; }
+.subtopic-group + .subtopic-group { margin-top: 4px; }
+.subtopic-topic { padding: 6px 0; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+.subtopic-group .chip-add { flex: 1 1 100%; margin-top: 0; }
+.subtopic-group .status-box { flex: 1 1 100%; }
 
 .check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .check input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
@@ -471,6 +522,22 @@ select.input { padding-right: 28px; }
 .topic-fields { display: grid; grid-template-columns: 1fr 1.4fr; gap: 8px; }
 .topic-count { min-width: 90px; text-align: right; }
 
+/* подтемы раскрываются под строкой темы */
+.subtopics-toggle { grid-column: 1 / -1; justify-self: start; font-size: 14px; }
+.subtopics-toggle .arrow { display: inline-block; width: 14px; }
+
+.subtopics {
+  display: grid;
+  gap: 12px;
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin: 0 0 8px 6px;
+  padding-left: 18px;
+  border-left: 2px solid var(--line);
+}
+
+.subtopics .topic-row:first-child { border-top: 0; padding-top: 0; }
+
 /* вкладка «Загрузка из JSON» */
 
 .import { display: grid; gap: 20px; }
@@ -491,7 +558,22 @@ select.input { padding-right: 28px; }
   font-weight: 700;
 }
 
-.import-info { display: grid; gap: 6px; max-width: 860px; }
+.prompt-fields { display: grid; grid-template-columns: 1fr 1.6fr 210px; gap: 12px; }
+.prompt-fields .input { min-width: 0; }
+.prompt-fields [aria-invalid="true"] { border-color: var(--danger); }
+.prompt-plan {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  padding: 10px 12px;
+  background: var(--accent-soft);
+  border-radius: 8px;
+  font-size: 14px;
+}
+.prompt-plan strong, .prompt-preview summary { color: var(--accent-text); }
+.prompt-warnings { padding: 10px 12px; background: var(--warn-soft); color: var(--warn); border-radius: 8px; }
+.prompt-preview summary { cursor: pointer; font-size: 14px; width: fit-content; }
+.prompt-preview textarea { margin-top: 8px; }
 .import-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .import-file { font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
 
@@ -642,9 +724,12 @@ select.input { padding-right: 28px; }
   .qcard { padding: 16px; }
 
   .topic-add { grid-template-columns: 1fr; }
+  .prompt-fields { grid-template-columns: minmax(0, 1fr); }
+  .prompt-plan { flex-direction: column; }
   .topic-row { grid-template-columns: 1fr auto; }
   .topic-fields { grid-column: 1 / -1; grid-template-columns: 1fr; }
   .topic-count { text-align: left; min-width: 0; grid-column: 1 / -1; }
+  .subtopics { margin-left: 0; padding-left: 12px; }
 
   .stat-tiles { grid-template-columns: 1fr 1fr; }
   .stat-tile.hero { grid-column: 1 / -1; }
@@ -654,10 +739,12 @@ select.input { padding-right: 28px; }
 
 @media (max-width: 520px) {
   .numbers { grid-template-columns: 1fr; }
+  .subtopic-group { grid-template-columns: 1fr; }
+  .subtopic-topic { padding: 0; }
+  .subtopic-group .chip-add { flex-wrap: wrap; }
   .wrong-head .btn { width: 100%; }
   .card-actions .btn { flex: 1 1 100%; }
   .card-actions .spacer { display: none; }
-  .btn.big { font-size: 18px; }
   .stat-tiles { grid-template-columns: 1fr; }
   .stat-tile.hero .stat-value { font-size: 44px; }
   .tabs { display: flex; flex-wrap: wrap; width: 100%; }

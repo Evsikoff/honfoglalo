@@ -1,6 +1,6 @@
-// Массовая загрузка вопросов из JSON: схема файла и проверка файла перед загрузкой.
+// Массовая загрузка вопросов из JSON: промпт, схема файла и проверка перед загрузкой.
 // Здесь только расчёты, без страницы: editor.js показывает результат и отправляет вопросы
-// на сервер. Окончательно каждый вопрос проверяет база (sql/007_limits_import.sql).
+// на сервер. Окончательно каждый вопрос проверяет база (sql/009_subtopics_editor.sql).
 
 import { plural } from './dom.js';
 
@@ -9,8 +9,8 @@ export const IMPORT_MAX_QUESTIONS = 500;
 export const SCHEMA_FILE_NAME = 'banquiz-questions.schema.json';
 
 const KIND_FIELDS = {
-  choice: ['kind', 'text', 'difficulty', 'topics', 'explanation', 'is_active', 'correct_answer', 'wrong_answers'],
-  number: ['kind', 'text', 'difficulty', 'topics', 'explanation', 'is_active', 'answer', 'min_value', 'max_value'],
+  choice: ['kind', 'text', 'difficulty', 'topics', 'subtopics', 'explanation', 'is_active', 'correct_answer', 'wrong_answers'],
+  number: ['kind', 'text', 'difficulty', 'topics', 'subtopics', 'explanation', 'is_active', 'answer', 'min_value', 'max_value'],
 };
 
 // Длина как в базе (char_length): символы, а не половинки суррогатных пар
@@ -27,16 +27,20 @@ export function matchKey(s) {
 
 // ---------------------------------------------------------------- схема
 
-// JSON Schema (2020-12) файла загрузки: имеющиеся темы и сложности перечислены, пределы
-// длины указаны. Схему можно отдать ИИ вместе с просьбой придумать вопросы.
-export function buildImportSchema({ topics, difficulties, limits, now = new Date() }) {
+// JSON Schema (2020-12) файла загрузки: имеющиеся темы, подтемы и сложности перечислены,
+// пределы длины указаны. Схему можно отдать ИИ вместе с просьбой придумать вопросы.
+export function buildImportSchema({ topics, subtopics, difficulties, limits, now = new Date() }) {
   const topicNames = topics.map((t) => t.name);
   const diffNames = difficulties.map((d) => d.name);
   const date = now.toLocaleDateString('ru-RU');
   const str = (max, description) => ({ type: 'string', minLength: 1, maxLength: max, pattern: '\\S', description });
-  const topicList = topics
-    .map((t) => (t.description ? `«${t.name}» — ${t.description}` : `«${t.name}»`))
+  const listNames = (xs) => xs
+    .map((x) => (x.description ? `«${x.name}» — ${x.description}` : `«${x.name}»`))
     .join('; ');
+  // темы, у которых есть подтемы: [{topic, subs}]
+  const split = topics
+    .map((topic) => ({ topic, subs: subtopics.filter((s) => s.topic_id === topic.id) }))
+    .filter((x) => x.subs.length);
 
   const common = {
     text: str(limits.question_text,
@@ -47,8 +51,22 @@ export function buildImportSchema({ topics, difficulties, limits, now = new Date
       minItems: 1,
       uniqueItems: true,
       items: { enum: topicNames },
-      description: `Темы вопроса: одна или несколько из имеющихся, название точно как в списке. Темы: ${topicList}`,
+      description: `Темы вопроса: одна или несколько из имеющихся, название точно как в списке. Темы: ${listNames(topics)}`,
     },
+    // Названия подтем в разных темах могут совпадать, поэтому подтемы записаны под своей темой
+    ...(split.length ? {
+      subtopics: {
+        type: 'object',
+        additionalProperties: false,
+        properties: Object.fromEntries(split.map(({ topic, subs }) => [topic.name, {
+          type: 'array',
+          uniqueItems: true,
+          items: { enum: subs.map((s) => s.name) },
+          description: `Подтемы темы «${topic.name}»: ${listNames(subs)}`,
+        }])),
+        description: 'Подтемы вопроса, необязательно. Ключ — название темы, значение — массив её подтем. Тема должна быть указана у этого же вопроса в topics',
+      },
+    } : {}),
     explanation: { type: ['string', 'null'], description: 'Пояснение к правильному ответу, для обучения. Необязательно' },
     is_active: {
       type: 'boolean',
@@ -58,17 +76,20 @@ export function buildImportSchema({ topics, difficulties, limits, now = new Date
   };
   const answer = (what) => str(limits.answer, `${what}: не длиннее ${limits.answer} символов, считая пробелы`);
   const example = (kind, text, rest) => ({ kind, text, difficulty: diffNames[0], topics: topicNames.slice(0, 1), ...rest });
+  // пример с подтемой — у первой темы, где подтемы есть
+  const withSubtopic = split.length
+    ? { topics: [split[0].topic.name], subtopics: { [split[0].topic.name]: [split[0].subs[0].name] } } : {};
 
   return {
     $schema: 'https://json-schema.org/draft/2020-12/schema',
-    title: 'BanQuiz: файл для массовой загрузки вопросов',
+    title: 'iTeam Lead: файл для массовой загрузки вопросов',
     description: [
-      'Файл загружается в редакторе вопросов BanQuiz, вкладка «Загрузка из JSON».',
+      'Файл загружается в редакторе вопросов iTeam Lead, вкладка «Загрузка из JSON».',
       'Это JSON-объект с массивом questions. Каждый элемент — вопрос с вариантами (kind = "choice") или вопрос с числом (kind = "number").',
-      'Темы и сложность пишите точно как в списках этой схемы: других в базе нет.',
+      `Темы${split.length ? ', подтемы' : ''} и сложность пишите точно как в списках этой схемы: других в базе нет.`,
       `Текст вопроса — не длиннее ${limits.question_text} символов, каждый вариант ответа — не длиннее ${limits.answer}.`,
       `За один раз — не больше ${IMPORT_MAX_QUESTIONS} вопросов.`,
-      `Схема составлена ${date}: если темы с тех пор менялись, скачайте её заново.`,
+      `Схема составлена ${date}: если темы или подтемы с тех пор менялись, скачайте её заново.`,
     ].join(' '),
     type: 'object',
     required: ['questions'],
@@ -121,6 +142,7 @@ export function buildImportSchema({ topics, difficulties, limits, now = new Date
     examples: [{
       questions: [
         example('choice', 'Текст вопроса с вариантами?', {
+          ...withSubtopic,
           correct_answer: 'Правильный ответ',
           wrong_answers: ['Неверный ответ 1', 'Неверный ответ 2', 'Неверный ответ 3'],
           explanation: 'Почему правильный ответ именно такой',
@@ -131,14 +153,99 @@ export function buildImportSchema({ topics, difficulties, limits, now = new Date
   };
 }
 
+// ---------------------------------------------------------------- промпт для чата
+
+// 10 — минимальная партия с точной пропорцией 70/30. В одном файле два типа вопросов.
+export const PROMPT_STEP = 10;
+export const PROMPT_MAX = Math.floor(IMPORT_MAX_QUESTIONS / (2 * PROMPT_STEP)) * PROMPT_STEP;
+
+export function promptCounts(n) {
+  if (!Number.isInteger(n) || n < PROMPT_STEP || n > PROMPT_MAX || n % PROMPT_STEP) return null;
+  return { easy: n / 10 * 7, hard: n / 10 * 3, total: n * 2 };
+}
+
+// Для чата берём только обязательные поля импорта и одну пару тема/подтема.
+// Общая схема файла и проверка вручную подготовленных вопросов остаются шире.
+export function buildImportPrompt({ topic, subtopic, difficulties, limits, n }) {
+  const counts = promptCounts(n);
+  if (!topic || !subtopic || subtopic.topic_id !== topic.id || !counts || difficulties.length < 2 || !limits) return '';
+  // editor_list_difficulties возвращает уровни от простого к сложному.
+  const names = difficulties.map((d) => d.name);
+  const easy = names[0], hard = names.at(-1);
+  const str = (maxLength) => ({ type: 'string', minLength: 1, maxLength, pattern: '\\S' });
+  const answer = str(limits.answer);
+  const common = {
+    text: str(limits.question_text),
+    topics: { const: [topic.name] },
+    subtopics: { const: { [topic.name]: [subtopic.name] } },
+  };
+  const object = (properties) => ({
+    type: 'object', required: Object.keys(properties), additionalProperties: false, properties,
+  });
+  const choice = object({
+    kind: { const: 'choice' }, ...common, difficulty: { enum: [easy, hard] },
+    correct_answer: answer,
+    wrong_answers: { type: 'array', minItems: 3, maxItems: 3, uniqueItems: true, items: answer },
+  });
+  const number = object({
+    kind: { const: 'number' }, ...common, difficulty: { enum: names },
+    answer: { type: 'integer', minimum: 0 },
+  });
+  // Две точные квоты choice и общий размер массива оставляют ровно N мест для number.
+  const quota = (difficulty, count) => ({
+    contains: { properties: { kind: { const: 'choice' }, difficulty: { const: difficulty } } },
+    minContains: count, maxContains: count,
+  });
+  const schema = {
+    $schema: 'https://json-schema.org/draft/2020-12/schema',
+    ...object({ questions: {
+      type: 'array', minItems: counts.total, maxItems: counts.total,
+      items: { oneOf: [choice, number] },
+      allOf: [quota(easy, counts.easy), quota(hard, counts.hard)],
+    } }),
+  };
+
+  return [
+    `Придумай для викторины iTeam Lead ровно ${counts.total} разных вопросов на русском языке. Тема «${topic.name}», подтема «${subtopic.name}».`,
+    subtopic.description && `Содержание подтемы: ${subtopic.description}`,
+    `1. Сначала ${n} вопросов с четырьмя вариантами ответа (kind="choice"). Простых — ${counts.easy} (70%, difficulty=${JSON.stringify(easy)}), сложных — ${counts.hard} (30%, difficulty=${JSON.stringify(hard)}).`,
+    'Для простых проверь знание основ, для сложных — применение знаний в конкретной ситуации. Дай один однозначно правильный ответ и три правдоподобных неверных. Все четыре варианта должны различаться по смыслу и быть сопоставимы по длине. Без буквенных меток и нумерации.',
+    `2. Затем ${n} вопросов с числовым ответом (kind="number"). Ответ — натуральное число или 0. Запиши answer целым числом без кавычек и единиц измерения. Укажи единицу измерения в вопросе, если нужна. Сложность любая, поле difficulty обязательно, пропорции нет.`,
+    `Пиши кратко, с учётом пробелов. Ориентир для вопроса — до ${Math.min(90, limits.question_text)} символов, для варианта — до ${Math.min(24, limits.answer)}. Строгие пределы — ${limits.question_text} и ${limits.answer} соответственно.`,
+    'Используй проверяемые факты и однозначные условия. Не повторяй вопросы и не подсказывай ответ в других вопросах. Проверь вычисления, количество вопросов, сложность и длину строк.',
+    'Верни только один JSON-объект с массивом questions по схеме ниже. Запиши по одному вопросу в строке без отступов. В каждом вопросе укажи topics и subtopics точно как в const. Не возвращай саму схему, Markdown, комментарии или пояснения.',
+    JSON.stringify(schema),
+  ].filter(Boolean).join('\n\n');
+}
+
+// Сверяем весь ответ чата до удаления дублей. Обычные файлы могут отступать от задания.
+export function promptWarnings(items, { topic, subtopic, difficulties, n }) {
+  const counts = promptCounts(n);
+  const warnings = [];
+  const choices = items.filter((it) => it.kind === 'choice');
+  const numbers = items.filter((it) => it.kind === 'number');
+  const easy = choices.filter((it) => it.difficulty?.id === difficulties[0].id).length;
+  const hard = choices.filter((it) => it.difficulty?.id === difficulties.at(-1).id).length;
+  if (choices.length !== n || numbers.length !== n || easy !== counts.easy || hard !== counts.hard) {
+    warnings.push(`С вариантами — ${choices.length} (простых — ${easy}, сложных — ${hard}), с числом — ${numbers.length}.`);
+  }
+  const other = items.filter(({ topics }) => topics.length !== 1 || topics[0].name !== topic.name
+    || topics[0].subtopics.length !== 1 || topics[0].subtopics[0] !== subtopic.name);
+  const invalid = numbers.filter(({ correct }) => !Number.isInteger(correct) || correct < 0);
+  if (other.length) warnings.push(`Другая тема или подтема у № ${other.map((i) => i.no).join(', ')}.`);
+  if (invalid.length) warnings.push(`Нужно целое число от 0 у № ${invalid.map((i) => i.no).join(', ')}.`);
+  return warnings;
+}
+
 // ---------------------------------------------------------------- проверка файла
 
-// Разбирает текст файла. ctx: {topics, difficulties, limits, questions} — что уже есть в
+// Разбирает текст файла. ctx: {topics, subtopics, difficulties, limits, questions} — что уже есть в
 // редакторе. Ответ:
 //   {empty: true}       — текста нет;
 //   {error}             — файл целиком не годится (не JSON, нет списка вопросов и т. п.);
 //   {items, counts}     — вопросы файла по порядку.
-// Вопрос: {no, status, errors, kind, text, difficulty, topicNames, correct, wrong, range, payload, sameAs}.
+// Вопрос: {no, status, errors, kind, text, difficulty, topics, correct, wrong, range, payload, sameAs}.
+//   topics — найденные темы вопроса с подтемами: [{name, subtopics: [название, …]}];
 //   correct — правильный ответ (строка или число), wrong — неверные ответы, range — {min, max}
 //   у вопроса с числом, если пределы заданы: это для предпросмотра;
 //   status: ok — можно загружать, exists — такой текст уже есть в базе (sameAs — его номер),
@@ -197,7 +304,7 @@ export function checkImport(source, ctx) {
   return { items, counts };
 }
 
-// Поиск сложности и темы по названию: сначала без учёта регистра и лишних пробелов, потом
+// Поиск сложности, темы и подтемы (внутри её темы) по названию: сначала без учёта регистра и лишних пробелов, потом
 // ещё и без разницы между «е» и «ё», если так находится ровно одна
 function lookups(ctx) {
   const index = (list) => {
@@ -210,13 +317,19 @@ function lookups(ctx) {
     }
     return (name) => exact.get(String(name).toLowerCase().replace(/\s+/g, ' ').trim()) || loose.get(matchKey(name)) || null;
   };
-  return { difficulty: index(ctx.difficulties), topic: index(ctx.topics), difficulties: ctx.difficulties };
+  const subtopics = new Map(ctx.topics.map((t) => [t.id, index(ctx.subtopics.filter((s) => s.topic_id === t.id))]));
+  return {
+    difficulty: index(ctx.difficulties),
+    topic: index(ctx.topics),
+    subtopic: (topicId, name) => subtopics.get(topicId)(name),
+    difficulties: ctx.difficulties,
+  };
 }
 
 function checkItem(raw, no, find, limits) {
   const errors = [];
   const item = {
-    no, errors, kind: null, text: '', difficulty: null, topicNames: [],
+    no, errors, kind: null, text: '', difficulty: null, topics: [],
     correct: null, wrong: [], range: null, payload: null, sameAs: null,
   };
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
@@ -241,6 +354,7 @@ function checkItem(raw, no, find, limits) {
   else if (!(item.difficulty = find.difficulty(raw.difficulty))) errors.push(`Нет сложности «${raw.difficulty}». Можно: ${names}`);
 
   const topicIds = [];
+  const found = new Map(); // id темы → её запись в item.topics
   if (raw.topics == null) errors.push('Не указаны темы (topics): нужна хотя бы одна из схемы');
   else if (!Array.isArray(raw.topics)) errors.push('Темы (topics) — массив названий');
   else if (!raw.topics.length) errors.push('Список тем (topics) пустой: нужна хотя бы одна тема');
@@ -255,11 +369,42 @@ function checkItem(raw, no, find, limits) {
       if (!t) missing.push(`«${name}»`);
       else if (!topicIds.includes(t.id)) {
         topicIds.push(t.id);
-        item.topicNames.push(t.name);
+        found.set(t.id, { name: t.name, subtopics: [] });
+        item.topics.push(found.get(t.id));
       }
     }
     if (missing.length) {
       errors.push(`${missing.length > 1 ? 'Нет тем' : 'Нет темы'} ${missing.join(', ')}. Выберите из схемы или добавьте на вкладке «Темы»`);
+    }
+  }
+
+  // Подтемы необязательны: {"Название темы": ["Подтема", …]}, только у тем из topics
+  const subtopicIds = [];
+  if (raw.subtopics != null && (typeof raw.subtopics !== 'object' || Array.isArray(raw.subtopics))) {
+    errors.push('Подтемы (subtopics) — объект: ключ — название темы, значение — массив её подтем');
+  } else {
+    for (const [topicName, names] of Object.entries(raw.subtopics ?? {})) {
+      const t = find.topic(topicName);
+      if (!t || !found.has(t.id)) {
+        errors.push(`Подтемы (subtopics) указаны для темы «${topicName}», а среди тем вопроса (topics) её нет`);
+        continue;
+      }
+      if (!Array.isArray(names) || names.some((n) => typeof n !== 'string')) {
+        errors.push(`Подтемы темы «${topicName}» (subtopics) — массив названий`);
+        continue;
+      }
+      const missing = [];
+      for (const name of names) {
+        const s = find.subtopic(t.id, name);
+        if (!s) missing.push(`«${name}»`);
+        else if (!subtopicIds.includes(s.id)) {
+          subtopicIds.push(s.id);
+          found.get(t.id).subtopics.push(s.name);
+        }
+      }
+      if (missing.length) {
+        errors.push(`В теме «${t.name}» нет ${missing.length > 1 ? 'подтем' : 'подтемы'} ${missing.join(', ')}. Выберите из схемы или добавьте на вкладке «Темы»`);
+      }
     }
   }
 
@@ -276,6 +421,7 @@ function checkItem(raw, no, find, limits) {
     text,
     difficulty_id: item.difficulty?.id ?? null,
     topic_ids: topicIds.sort((a, b) => a - b),
+    subtopic_ids: subtopicIds.sort((a, b) => a - b),
     explanation,
     is_active: isActive,
   };

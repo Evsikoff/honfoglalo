@@ -89,6 +89,7 @@ func TestEditorNeedsDevice(t *testing.T) {
 	a, db := newTestApp(func(string, map[string]any) (json.RawMessage, error) { return json.RawMessage(`[]`), nil })
 	h := a.routes()
 	for _, rq := range [][2]string{{"GET", "/api/editor"}, {"POST", "/api/editor/topics"}, {"DELETE", "/api/editor/topics/1"},
+		{"POST", "/api/editor/subtopics"}, {"DELETE", "/api/editor/subtopics/1"},
 		{"POST", "/api/editor/questions"}, {"DELETE", "/api/editor/questions/1"}, {"POST", "/api/editor/generate-wrong-answers"},
 		{"GET", "/api/editor/game-plan"}, {"POST", "/api/editor/questions/import"}} {
 		if code, _ := do(t, h, rq[0], rq[1], "", `{}`); code != 401 {
@@ -107,20 +108,25 @@ func TestEditorLoad(t *testing.T) {
 			return json.RawMessage(`[{"id":1,"name":"Легкий","sort_order":10}]`), nil
 		case "editor_list_topics":
 			return json.RawMessage(`[{"id":5,"name":"HR","description":null,"question_count":1}]`), nil
+		case "editor_list_subtopics":
+			return json.RawMessage(`[{"id":7,"topic_id":5,"name":"Адаптация","description":null,"question_count":1}]`), nil
 		case "editor_get_limits":
 			return json.RawMessage(limitsReply), nil
 		}
-		return json.RawMessage(`[{"id":9,"kind":"choice","topic_ids":[5]}]`), nil
+		return json.RawMessage(`[{"id":9,"kind":"choice","topic_ids":[5],"subtopic_ids":[7]}]`), nil
 	})
 	code, out := do(t, a.routes(), "GET", "/api/editor", dev, "")
 	if code != 200 || len(out["difficulties"].([]any)) != 1 || len(out["topics"].([]any)) != 1 || len(out["questions"].([]any)) != 1 {
 		t.Fatalf("%d %v", code, out)
 	}
+	if subs, ok := out["subtopics"].([]any); !ok || len(subs) != 1 || subs[0].(map[string]any)["topic_id"] != 5.0 {
+		t.Fatalf("subtopics = %v", out["subtopics"])
+	}
 	// пределы приходят объектом, а не строкой таблицы
 	if lim, ok := out["limits"].(map[string]any); !ok || lim["question_text"] != 134.0 || lim["answer"] != 35.0 {
 		t.Fatalf("limits = %v", out["limits"])
 	}
-	if len(db.calls) != 4 {
+	if len(db.calls) != 5 {
 		t.Fatalf("вызовы: %+v", db.calls)
 	}
 	for _, c := range db.calls {
@@ -153,7 +159,7 @@ func TestImportQuestions(t *testing.T) {
 
 	reply = `[{"id":11,"kind":"choice"},{"id":12,"kind":"number"}]`
 	body := `{"questions":[
-	  {"no":3,"id":77,"kind":"choice","text":"Столица Франции?","difficulty_id":1,"topic_ids":[5],
+	  {"no":3,"id":77,"kind":"choice","text":"Столица Франции?","difficulty_id":1,"topic_ids":[5],"subtopic_ids":[8],
 	   "correct_answer":"Париж","wrong_answer_1":"Лион","wrong_answer_2":"Ницца","wrong_answer_3":"Марсель","explanation":null},
 	  {"kind":"number","text":"Сколько?","difficulty_id":2,"answer":1945,"min_value":1900,"is_active":false}]}`
 	code, out := do(t, h, "POST", "/api/editor/questions/import", dev, body)
@@ -185,6 +191,9 @@ func TestImportQuestions(t *testing.T) {
 	}
 	if ids, ok := second["topic_ids"].([]any); !ok || len(ids) != 0 {
 		t.Errorf("второй: topic_ids = %v", second["topic_ids"])
+	}
+	if ids, ok := first["subtopic_ids"].([]any); !ok || len(ids) != 1 || ids[0] != 8.0 {
+		t.Errorf("первый: subtopic_ids = %v", first["subtopic_ids"])
 	}
 
 	// база вернула не столько вопросов, сколько отправили
@@ -272,7 +281,7 @@ func TestSaveQuestionMapsFields(t *testing.T) {
 	})
 	// device_id в теле игнорируется: устройство берётся только из заголовка
 	body := `{"device_id":"чужое-устройство","kind":"number","text":"Сколько?","difficulty_id":2,
-	          "topic_ids":[4,7],"answer":21.5,"min_value":0,"max_value":100,"is_active":false}`
+	          "topic_ids":[4,7],"subtopic_ids":[9],"answer":21.5,"min_value":0,"max_value":100,"is_active":false}`
 	code, out := do(t, a.routes(), "POST", "/api/editor/questions", dev, body)
 	if code != 200 || out["id"].(float64) != 3 {
 		t.Fatalf("%d %v", code, out)
@@ -288,11 +297,54 @@ func TestSaveQuestionMapsFields(t *testing.T) {
 	if ids := c.args["topic_ids"].([]any); len(ids) != 2 || ids[1] != 7.0 {
 		t.Errorf("topic_ids = %v", c.args["topic_ids"])
 	}
+	if ids := c.args["subtopic_ids"].([]any); len(ids) != 1 || ids[0] != 9.0 {
+		t.Errorf("subtopic_ids = %v", c.args["subtopic_ids"])
+	}
 
 	// без тем уходит пустой массив, а не null
 	do(t, a.routes(), "POST", "/api/editor/questions", dev, `{"kind":"choice","text":"x"}`)
 	if ids, ok := db.last(t).args["topic_ids"].([]any); !ok || len(ids) != 0 {
 		t.Errorf("topic_ids без тем = %v", db.last(t).args["topic_ids"])
+	}
+	// страница не прислала подтемы — уходит null («не менять»), а пустой список остаётся пустым
+	if v, ok := db.last(t).args["subtopic_ids"]; !ok || v != nil {
+		t.Errorf("subtopic_ids не присланы: %v (есть: %v)", v, ok)
+	}
+	do(t, a.routes(), "POST", "/api/editor/questions", dev, `{"kind":"choice","text":"x","subtopic_ids":[]}`)
+	if ids, ok := db.last(t).args["subtopic_ids"].([]any); !ok || len(ids) != 0 {
+		t.Errorf("пустые subtopic_ids = %v", db.last(t).args["subtopic_ids"])
+	}
+}
+
+func TestSubtopicSaveAndDelete(t *testing.T) {
+	a, db := newTestApp(func(fn string, args map[string]any) (json.RawMessage, error) {
+		if fn == "editor_save_subtopic" {
+			return json.RawMessage(`[{"id":7,"topic_id":4,"name":"Адаптация","description":null,"question_count":0}]`), nil
+		}
+		return json.RawMessage(`7`), nil
+	})
+	h := a.routes()
+
+	code, out := do(t, h, "POST", "/api/editor/subtopics", dev, `{"topic_id":4,"name":"Адаптация","description":"новички"}`)
+	if code != 200 || out["id"] != 7.0 || out["topic_id"] != 4.0 {
+		t.Fatalf("%d %v", code, out)
+	}
+	c := db.last(t)
+	want := map[string]any{"device_id": dev, "subtopic_id": nil, "parent_topic_id": 4.0,
+		"subtopic_name": "Адаптация", "subtopic_description": "новички"}
+	for k, v := range want {
+		if got, ok := c.args[k]; !ok || got != v {
+			t.Errorf("%s = %v, ждали %v", k, got, v)
+		}
+	}
+	do(t, h, "POST", "/api/editor/subtopics", dev, `{"id":7,"topic_id":4,"name":"Адаптация"}`)
+	if c := db.last(t); c.args["subtopic_id"] != 7.0 {
+		t.Errorf("изменение: %v", c.args)
+	}
+
+	code, _ = do(t, h, "DELETE", "/api/editor/subtopics/7", dev, "")
+	if c := db.last(t); code != 200 || c.fn != "editor_delete_subtopic" || c.args["subtopic_id"] != 7.0 {
+		t.Errorf("delete: %d %+v", code, c)
 	}
 }
 
