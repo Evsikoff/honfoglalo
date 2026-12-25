@@ -1,0 +1,96 @@
+.memory-round .ah-intro span {
+  width: 92%;
+  font-size: min(8.7vw, 21dvh, 132px);
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: normal;
+}
+.ah-stage .memory-layout {
+  width: min(1340px, 100%);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(300px, 27vw, 386px);
+  align-items: start;
+  gap: clamp(16px, 2vw, 32px);
+}
+.memory-rule {
+  margin: 0 0 12px;
+  color: #000080;
+  font-weight: bold;
+  text-align: center;
+  text-wrap: balance;
+}
+.memory-question .ah-paper { padding: clamp(18px, 2.8vw, 38px); }
+.memory-question .ah-warning { margin-bottom: 18px; }
+.memory-question .qtopics { justify-content: center; margin-bottom: 10px; }
+.memory-question .ah-options { margin: 14px 0; }
+.memory-question .ah-options button[aria-pressed=true] {
+  box-shadow: var(--sunken);
+  outline: 2px dotted #000080;
+  outline-offset: -6px;
+  color: #000080;
+  background: #e6eaff;
+}
+.memory-question .ah-options button span { min-width: 0; }
+.memory-question .ah-hint { justify-content: flex-start; padding: 14px 20px; }
+.memory-question ol { margin: 0; padding-left: 1.4em; }
+.memory-question li::marker, .memory-question strong { font-weight: bold; color: #000080; }
+.memory-question li + li { margin-top: 4px; }
+.memory-principle { margin-top: 9px; color: #000064; font: 16px/1.2 'IBM VGA', monospace; }
+.memory-notice { margin-top: 14px; font-size: .86em; }
+.memory-notice.important { background: #ffffd2; box-shadow: var(--sunken); padding: 8px; font-weight: bold; }
+.memory-question .ah-action { margin-top: 8px; }
+.memory-team { position: sticky; top: 0; font-size: 16px; }
+.memory-team .ah-roster { margin: 0; }
+.memory-list { display: grid; gap: 7px; padding: 9px; max-height: 60dvh; overflow-y: auto; }
+.memory-list .ah-seat {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 10px;
+  text-align: left;
+  padding: 10px;
+  font-size: 15px;
+}
+.memory-list .ah-face { margin: 3px 0 0; width: 46px; height: 46px; font-size: 32px; }
+.memory-list .ah-face i { top: -9px; left: 10px; font-size: 21px; }
+.memory-info { display: grid; min-width: 0; gap: 2px; }
+.memory-answer { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.memory-vote {
+  display: grid; place-items: center; width: 32px; height: 32px;
+  background: #000080; color: white; font: 26px/1 'IBM VGA', monospace;
+}
+.memory-offline button { padding: 3px 6px; }
+.memory-tools { margin-top: 8px; text-align: left; font-size: 14px; display: flex; align-items: start; gap: 6px; }
+.memory-tools details { flex: 1; min-width: 0; }
+.memory-tools summary { cursor: pointer; color: #000080; padding: 6px 2px; }
+.memory-tools .ah-link { margin: 4px 0; flex-wrap: wrap; }
+.memory-tools .ah-link input { min-width: 0; width: 100%; height: 36px; }
+@media (prefers-reduced-motion: no-preference) {
+  .memory-list .ah-seat.speaking { animation: memory-speaking 1.1s ease-in-out infinite; }
+  @keyframes memory-speaking {
+    0%, 100% { outline-color: #007432; }
+    50% { outline-color: transparent; }
+  }
+}
+@media (max-width: 930px) {
+  .ah-stage .memory-layout { grid-template-columns: 100%; gap: 12px; }
+  .memory-team { position: static; }
+  .memory-list { grid-template-columns: repeat(auto-fit, minmax(min(245px, 100%), 1fr)); max-height: 38dvh; }
+}
+@media (max-width: 620px) {
+  .memory-round .ah-stage { padding: 10px 8px; }
+  .memory-rule { margin-bottom: 8px; font-size: 15px; }
+  .memory-question .ah-paper { padding: 15px 10px; }
+  .memory-question .ah-warning { margin-bottom: 10px; font-size: 15px; }
+  .memory-question .ah-hint { padding: 10px; }
+  .memory-question .ah-options { margin: 9px 0; }
+  .memory-question .ah-options.compact { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .memory-question .ah-options button { min-height: 48px; padding: 8px; gap: 7px; font-size: 15px; }
+  .memory-question .ah-action { font-size: 15px; padding: 10px; }
+  .memory-question .ah-hint { font-size: 14px; }
+  .memory-principle { margin-top: 6px; font-size: 14px; }
+  .memory-notice { margin-top: 8px; }
+  .memory-list { grid-template-columns: repeat(2, minmax(0,1fr)); padding: 6px; gap: 5px; }
+  .memory-list .ah-seat { grid-template-columns: minmax(0, 1fr) auto; gap: 4px; padding: 7px; font-size: 14px; }
+  .memory-list .ah-face { display: none; }
+  .memory-vote { width: 26px; height: 26px; font-size: 22px; }
+}

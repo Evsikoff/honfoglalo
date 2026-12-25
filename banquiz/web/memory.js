@@ -35,6 +35,7 @@ export function mountMemory(root, initial, { intro, voice, icon, act, link, topi
         h('strong', {}, 'одинаковый ответ'), ' все вместе.');
     fill(stage, h('div', { class: 'memory-layout' },
       h('section', { class: 'memory-question' },
+        h('p', { class: 'memory-rule' }, 'Все члены команды должны ответить одинаково и правильно'),
         h('div', { class: 'ah-paper' },
           h('p', { class: 'ah-warning' }, lead
             ? 'Твоя задача сейчас — не знать ответ, а управлять обсуждением.'
