@@ -17,8 +17,11 @@ import (
 	"flag"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"os"
+	"os/exec"
+	"strconv"
 	"time"
 )
 
@@ -31,6 +34,7 @@ func main() {
 	}
 	addr := flag.String("addr", envOr("BANQUIZ_ADDR", ":8790"), "адрес, на котором слушает сервер")
 	webDir := flag.String("web", "", "отдавать страницу из этой папки, а не встроенную (удобно при разработке)")
+	open := flag.Bool("open", false, "открыть игру в браузере после запуска сервера (Windows)")
 	flag.Parse()
 
 	envValues, err := loadEnvFile(".env")
@@ -54,17 +58,30 @@ func main() {
 		web, _ = fs.Sub(embeddedWeb, "web")
 	}
 
+	listener, err := net.Listen("tcp", *addr)
+	if err != nil {
+		log.Fatalf("Cannot start iTeam Lead on %s. If the port is busy, close the previous server and try again. %v", *addr, err)
+	}
+
 	team := newTeamHub(teamSupabase{db})
 	go team.run(context.Background())
 
-	a := &app{db: db, static: http.FileServer(http.FS(web)), ai: ai, team: team}
+	a := &app{db: db, static: http.FileServer(http.FS(web)), ai: ai, team: team, voice: voiceFromEnv()}
 	srv := &http.Server{
 		Addr:              *addr,
 		Handler:           a.routes(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	log.Printf("banquiz: http://localhost%s/ (база: %s)", *addr, db.base)
-	log.Fatal(srv.ListenAndServe())
+	url := "http://localhost:" + strconv.Itoa(listener.Addr().(*net.TCPAddr).Port) + "/"
+	log.Printf("banquiz: %s (база: %s)", url, db.base)
+	if *open {
+		go func() {
+			if err := exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", url).Run(); err != nil {
+				log.Printf("Open %s in your browser: %v", url, err)
+			}
+		}()
+	}
+	log.Fatal(srv.Serve(listener))
 }
 
 func envOr(name, def string) string {

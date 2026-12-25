@@ -1,11 +1,105 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"math/rand/v2"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 )
+
+func TestNumberTimerConfig(t *testing.T) {
+	for _, tt := range []struct {
+		response string
+		want     int64
+	}{
+		{`[{"value":" 23 "}]`, 23},
+		{`[{"value":"1"}]`, 1},
+		{`[]`, 10},
+		{`[{"value":"0"}]`, 10},
+		{`[{"value":"-3"}]`, 10},
+		{`[{"value":"2.5"}]`, 10},
+		{`[{"value":"oops"}]`, 10},
+		{`[{"value":"99999999999"}]`, 10},
+	} {
+		t.Run(tt.response, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				q := r.URL.Query()
+				if r.Method != "GET" || r.URL.Path != "/rest/v1/config" || r.Header.Get("Accept-Profile") != "banquiz" ||
+					q.Get("select") != "value" || q.Get("key") != "eq.timer.number_sec" {
+					t.Errorf("неверный запрос: %s %s", r.Method, r.URL)
+				}
+				w.Write([]byte(tt.response))
+			}))
+			defer server.Close()
+			db, err := newSupabase(server.URL, "key")
+			if err != nil {
+				t.Fatal(err)
+			}
+			hub := newTeamHub(teamSupabase{db})
+			if got := hub.numberSeconds(context.Background()); got != tt.want {
+				t.Fatalf("таймер %d с, ожидалось %d", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestNumberTimerPerGame(t *testing.T) {
+	a, be := newTeamTestApp()
+	be.cat.Specialties = []catalogSpecialty{{ID: 1}, {ID: 2}}
+	for i := range be.cat.Questions {
+		q := &be.cat.Questions[i]
+		q.SpecialtyIDs = []int64{1}
+		if q.Kind == "number" {
+			q.SpecialtyIDs = []int64{2}
+		}
+	}
+	ctx := context.Background()
+	creator := teamUser{ID: "lead", CanPlay: true}
+	create := func(seconds int64) *teamGame {
+		t.Helper()
+		be.numberSeconds = seconds
+		id, err := a.team.create(ctx, creator, teamCreateInput{TeamName: "Команда", TeamSize: 4, PlayerName: "Лид", teamSelection: teamSelection{SpecialtyIDs: []int64{1, 1, 1, 2}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a.team.games[id]
+	}
+	g := create(23)
+	if create(7).NumberSeconds != 7 {
+		t.Fatal("лимит не обновился при создании следующей партии")
+	}
+	now := g.CreatedAt
+	lead := g.Members[0]
+	mustAct(t, g, lead, teamAction{Type: "answer", Option: g.round().Questions[0].Correct}, now, a.team.rng)
+	for _, id := range []string{"a", "b", "c"} {
+		m := g.addMember(id, id, now)
+		if g.view(m, now).NumberSeconds != 23 {
+			t.Fatal("неверная длительность на экране сбора")
+		}
+	}
+	mustAct(t, g, lead, teamAction{Type: "start_stage"}, now, a.team.rng)
+	a.team.flush(ctx)
+	var restored teamGame
+	if err := json.Unmarshal(be.saved[g.ID].State, &restored); err != nil {
+		t.Fatal(err)
+	}
+	later := now.Add(11 * time.Second)
+	if err := restored.restore(later); err != nil {
+		t.Fatal(err)
+	}
+	c := restored.view(restored.Members[1], later).Calibration
+	if c.DurationMS != 23000 || c.RemainingMS != 12000 {
+		t.Fatalf("таймер после перезагрузки: %+v", c)
+	}
+	mustAct(t, &restored, restored.Members[0], teamAction{Type: "estimate", Value: value(42)}, later, a.team.rng)
+	restored.expireAdHoc(now.Add(23 * time.Second))
+	if restored.Phase != phaseResult || !restored.round().Outcome.Scores[1].TimedOut {
+		t.Fatal("не сработал таймер из config")
+	}
+}
 
 func TestAdHocPair(t *testing.T) {
 	profile := &catalogQuestion{SpecialtyIDs: []int64{1, 2}}

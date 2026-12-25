@@ -23,6 +23,7 @@ type app struct {
 	static http.Handler
 	ai     answerGenerator
 	team   *teamHub // командная игра «iTeam Lead» (team_*.go)
+	voice  *voiceService
 }
 
 // API:

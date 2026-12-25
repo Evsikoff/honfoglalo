@@ -205,13 +205,6 @@
 }
 .option.selected .option-letter { background: var(--accent); color: #fff; }
 .option-text { overflow-wrap: anywhere; }
-/* раунд 2: кто выбрал вариант */
-.option-body { display: grid; gap: 4px; min-width: 0; }
-.option-votes { display: flex; flex-wrap: wrap; gap: 4px; }
-.vote { padding: 1px 7px; border-radius: 999px; background: var(--bg); color: var(--muted); font-size: 12px; font-weight: 600; }
-.vote.me { background: var(--accent); color: #fff; }
-.final-warn { font-size: 15px; }
-
 .btn.armed { background: var(--warn); border-color: var(--warn); color: #fff; }
 
 .waiting { display: grid; gap: 4px; padding-top: 10px; border-top: 1px dashed var(--line); }

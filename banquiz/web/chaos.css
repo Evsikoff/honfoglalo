@@ -1,0 +1,213 @@
+.chaos-round .ah-intro span {
+  width: 92%;
+  font-size: min(8.7vw, 21dvh, 132px);
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: normal;
+}
+.chaos-round .ah-stage {
+  padding: 8px 10px;
+  overflow: auto;
+}
+.ah-stage > .chaos-layout {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(260px, 24vw, 340px);
+  align-items: stretch;
+  gap: 10px;
+}
+.chaos-task {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+.chaos-rule {
+  flex: none;
+  margin: 0 0 4px;
+  color: #000080;
+  font-weight: bold;
+  text-align: center;
+  text-wrap: balance;
+  font-size: clamp(14px, 1.7vh, 18px);
+}
+.chaos-caption {
+  flex: none;
+  margin: 0 0 6px;
+  text-align: center;
+  text-wrap: balance;
+  font-size: clamp(13px, 1.5vh, 16px);
+}
+.chaos-area { flex: 1; min-height: 0; overflow: hidden; }
+.chaos-play {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow: hidden;
+}
+.chaos-questions {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  text-align: left;
+}
+.chaos-q {
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 8px 10px;
+}
+.chaos-qhead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+.chaos-qno {
+  color: #000080;
+  font-weight: bold;
+  font-size: .92em;
+}
+.chaos-q .qtopics { margin-bottom: 4px; gap: 4px; }
+.chaos-q .qtopic { font-size: 11px; padding: 1px 6px; }
+.chaos-q h2 {
+  margin: 0;
+  font-size: clamp(14px, 1.55vh + 0.25vw, 18px);
+  line-height: 1.25;
+  text-align: left;
+  text-wrap: balance;
+}
+.chaos-pool {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-rows: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.chaos-round .chaos-pool button {
+  min-height: 0;
+  padding: 6px 8px;
+  font-size: clamp(12px, 1.35vh + 0.15vw, 15px);
+  text-align: left;
+  justify-content: flex-start;
+  align-items: center;
+  line-height: 1.25;
+}
+.chaos-pool button[aria-pressed=true] {
+  box-shadow: var(--sunken);
+  outline: 2px dotted #000080;
+  outline-offset: -5px;
+  color: #000080;
+  background: #e6eaff;
+}
+.chaos-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+.chaos-round .chaos-actions .ah-action { margin: 0; }
+.chaos-picked {
+  flex: none;
+  margin: 0;
+  text-align: center;
+  font-weight: bold;
+  color: #000080;
+}
+.chaos-task .ah-hint {
+  flex: none;
+  justify-content: flex-start;
+  padding: 6px 10px;
+  margin-top: 6px;
+  gap: 10px;
+  font-size: clamp(12px, 1.35vh, 15px);
+}
+.chaos-task .ah-hint svg { width: 28px; height: 28px; }
+.chaos-notice { flex: none; margin-top: 4px; font-size: .82em; }
+.chaos-notice.important { background: #ffffd2; box-shadow: var(--sunken); padding: 6px; font-weight: bold; }
+.chaos-team {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  font-size: 15px;
+}
+.chaos-team .ah-roster { margin: 0; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.chaos-list { display: grid; gap: 5px; padding: 7px; flex: 1; min-height: 0; overflow-y: auto; align-content: start; }
+.chaos-list .ah-seat {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+  text-align: left;
+  padding: 6px 8px;
+  font-size: 14px;
+}
+.chaos-list .ah-face { margin: 2px 0 0; width: 36px; height: 36px; font-size: 26px; }
+.chaos-list .ah-face i { top: -8px; left: 8px; font-size: 18px; }
+.chaos-info { display: grid; min-width: 0; gap: 1px; }
+.chaos-role { color: #000080; }
+.chaos-offline button { padding: 3px 6px; }
+.chaos-tools { flex: none; margin-top: 6px; text-align: left; font-size: 14px; display: flex; align-items: start; gap: 6px; }
+.chaos-tools details { flex: 1; min-width: 0; }
+.chaos-tools summary { cursor: pointer; color: #000080; padding: 6px 2px; }
+.chaos-tools .ah-link { margin: 4px 0; flex-wrap: wrap; }
+.chaos-tools .ah-link input { min-width: 0; width: 100%; height: 36px; }
+@media (prefers-reduced-motion: no-preference) {
+  .chaos-list .ah-seat.speaking { animation: chaos-speaking 1.1s ease-in-out infinite; }
+  @keyframes chaos-speaking {
+    0%, 100% { outline-color: #007432; }
+    50% { outline-color: transparent; }
+  }
+}
+@media (max-height: 700px) {
+  .chaos-round .ah-stage { padding: 6px 8px; }
+  .chaos-q { padding: 6px 8px; }
+  .chaos-q h2 { font-size: 14px; }
+  .chaos-round .chaos-pool button { padding: 4px 6px; font-size: 12px; }
+  .chaos-task .ah-hint { padding: 4px 8px; }
+}
+@media (max-width: 930px) {
+  .ah-stage > .chaos-layout {
+    height: auto;
+    min-height: auto;
+    flex: none;
+    grid-template-columns: 100%;
+    gap: 10px;
+  }
+  .chaos-task, .chaos-team { height: auto; min-height: auto; }
+  .chaos-area, .chaos-play, .chaos-questions, .chaos-pool { flex: none; min-height: auto; height: auto; overflow: visible; }
+  .chaos-questions { grid-template-rows: none; }
+  .chaos-pool { grid-template-rows: none; }
+  .chaos-q { overflow: visible; }
+  .chaos-team { position: static; }
+  .chaos-team .ah-roster { display: block; }
+  .chaos-list { grid-template-columns: repeat(auto-fit, minmax(min(245px, 100%), 1fr)); max-height: 38dvh; }
+}
+@media (max-width: 720px) {
+  .chaos-questions, .chaos-pool { grid-template-columns: 100%; }
+}
+@media (max-width: 620px) {
+  .chaos-round .ah-stage { padding: 8px; }
+  .chaos-rule { font-size: 15px; }
+  .chaos-caption { font-size: 14px; }
+  .chaos-q { padding: 10px; }
+  .chaos-task .ah-hint { padding: 8px; font-size: 14px; }
+  .chaos-round .chaos-pool button { min-height: 40px; padding: 6px 8px; font-size: 15px; }
+  .chaos-list { grid-template-columns: repeat(2, minmax(0,1fr)); padding: 6px; gap: 5px; }
+  .chaos-list .ah-seat { gap: 4px; padding: 7px; font-size: 14px; }
+  .chaos-list .ah-face { display: none; }
+}

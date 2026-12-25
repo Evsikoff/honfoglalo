@@ -115,6 +115,9 @@ func value(v float64) *float64 { return &v }
 // calibrate: все отвечают правильно (100 баллов), значит S = 100.
 func calibrate(t *testing.T, g *teamGame, now time.Time, rng *rand.Rand) {
 	t.Helper()
+	if o := g.round().Outcome; g.Phase == phaseResult && o != nil && o.Success && !o.Calibrated {
+		mustAct(t, g, g.Members[0], teamAction{Type: "next"}, now, rng)
+	}
 	if g.Phase != phaseCalibration {
 		t.Fatalf("раунд %d: фаза %s, ждём пристрелку", g.Round, g.Phase)
 	}
@@ -123,6 +126,27 @@ func calibrate(t *testing.T, g *teamGame, now time.Time, rng *rand.Rand) {
 	}
 	if g.Phase != phaseResult {
 		t.Fatalf("после пристрелки фаза %s", g.Phase)
+	}
+}
+
+func pickCorrect6(t *testing.T, g *teamGame, now time.Time, rng *rand.Rand) {
+	t.Helper()
+	r := g.round()
+	var correct []int
+	for i, po := range r.Pool {
+		if r.Questions[po.Q].Correct == po.O {
+			correct = append(correct, i)
+		}
+	}
+	holders := g.holders6()
+	for i, h := range holders {
+		for _, option := range correct {
+			mustAct(t, g, h, teamAction{Type: "toggle", Option: option}, now, rng)
+		}
+		mustAct(t, g, h, teamAction{Type: "submit", Confirm: i == len(holders)-1}, now, rng)
+		if i < len(holders)-1 && g.Phase != phaseTask {
+			t.Fatalf("раунд 6 закончился после ответа %s", h.Name)
+		}
 	}
 }
 
@@ -178,11 +202,13 @@ func TestTeamGameFullRun(t *testing.T) {
 	}
 	var holder, wrong *teamMember
 	for _, m := range team {
-		switch p := r.PartOf[m.ID]; {
-		case p == r.Questions[0].Correct+1:
-			holder = m
-		case p > 0:
-			wrong = m
+		for _, p := range r.PartOf[m.ID] {
+			switch {
+			case p == r.Questions[0].Correct+1:
+				holder = m
+			case p > 0:
+				wrong = m
+			}
 		}
 	}
 	v := g.view(wrong, now)
@@ -232,18 +258,15 @@ func TestTeamGameFullRun(t *testing.T) {
 	calibrate(t, g, now, rng)
 	mustAct(t, g, capt, teamAction{Type: "next"}, now, rng)
 
-	// раунд 6: 16 вариантов вперемешку у хранителей, нужно выбрать четыре верных
+	// раунд 6: 16 вариантов вперемешку у хранителей, каждый выбирает сам
 	r = g.round()
-	h := g.member(r.Holders[0])
-	if v := g.view(h, now); len(v.Task.Pool) != 16 {
+	if v := g.view(g.member(r.Holders[0]), now); len(v.Task.Pool) != 16 {
 		t.Fatalf("раунд 6: у хранителя %d вариантов", len(v.Task.Pool))
 	}
-	for i, po := range r.Pool {
-		if r.Questions[po.Q].Correct == po.O {
-			mustAct(t, g, h, teamAction{Type: "toggle", Option: i}, now, rng)
-		}
+	pickCorrect6(t, g, now, rng)
+	if g.Phase != phaseResult || !g.round().Outcome.Success {
+		t.Fatalf("раунд 6 после одинаковых верных выборов: фаза %s %+v", g.Phase, g.round().Outcome)
 	}
-	mustAct(t, g, h, teamAction{Type: "submit"}, now, rng)
 	calibrate(t, g, now, rng)
 	mustAct(t, g, capt, teamAction{Type: "next"}, now, rng)
 	if g.Phase != phaseFinished || g.roundsWon() != 6 {
@@ -263,7 +286,7 @@ func TestTeamRoundFailuresAndRoles(t *testing.T) {
 	if g.Phase != phaseResult || g.round().Outcome.Success || g.Distance != 0 {
 		t.Fatalf("неверный ответ в раунде 1: фаза %s, ком %v", g.Phase, g.Distance)
 	}
-	// раунд 3 при четверых: частей пять, одна не роздана
+	// раунд 3 при четверых: все пять частей розданы, одному достаются два варианта
 	var team = []*teamMember{capt}
 	for i := 2; i <= 4; i++ {
 		m, _ := g.join(teamUser{ID: fmt.Sprintf("u%d", i)}, fmt.Sprintf("Игрок %d", i), now)
@@ -280,22 +303,42 @@ func TestTeamRoundFailuresAndRoles(t *testing.T) {
 	}
 	mustAct(t, g, capt, teamAction{Type: "next"}, now, rng)
 	r := g.round()
-	parts := map[int]bool{}
-	for _, p := range r.PartOf {
-		parts[p] = true
+	held := map[int]int{}
+	var dual, reader *teamMember
+	for _, m := range team {
+		parts := r.PartOf[m.ID]
+		if slices.Contains(parts, 0) {
+			reader = m
+			if len(parts) != 1 {
+				t.Fatalf("текст вопроса смешан с вариантом: %v", parts)
+			}
+		} else if len(parts) == 2 {
+			dual = m
+		} else if len(parts) != 1 {
+			t.Fatalf("раунд 3: у %s части %v", m.Name, parts)
+		}
+		for _, p := range parts {
+			held[p]++
+		}
 	}
-	if len(r.PartOf) != 4 || len(parts) != 4 || !parts[0] {
-		t.Fatalf("раунд 3: части %v", r.PartOf)
+	if reader == nil || dual == nil || len(held) != 5 || !g.correctShown() {
+		t.Fatalf("раунд 3 при четверых: части %v", r.PartOf)
 	}
-	missing := r.PartOrder[4]
-	if g.correctShown() != (missing != r.Questions[0].Correct+1) {
-		t.Fatal("correctShown врёт")
+	if v := g.view(dual, now).Task; len(v.PartOptions) != 2 || v.PartKind != "option" {
+		t.Fatalf("два варианта не показаны: %+v", v)
 	}
-	// пятый получает недостающую часть
+	for p, n := range held {
+		if n != 1 {
+			t.Fatalf("часть %d роздана %d раз", p, n)
+		}
+	}
+	shared := slices.Clone(r.PartOf[dual.ID])
+	// пятый забирает один из двух вариантов
 	fifth, _ := g.join(teamUser{ID: "u5"}, "Пятый", now)
-	if r.PartOf[fifth.ID] != missing || !g.correctShown() {
-		t.Fatalf("пятому досталась часть %d, ждали %d", r.PartOf[fifth.ID], missing)
+	if len(r.PartOf[fifth.ID]) != 1 || !slices.Contains(shared, r.PartOf[fifth.ID][0]) || len(r.PartOf[dual.ID]) != 1 || !g.correctShown() {
+		t.Fatalf("пятому досталось %v, у двоих вариантов осталось %v", r.PartOf[fifth.ID], r.PartOf[dual.ID])
 	}
+	missing := r.PartOf[fifth.ID][0]
 	// вышедшего можно убрать, его часть переходит к следующему пришедшему
 	later := now.Add(time.Minute)
 	for _, m := range g.active() {
@@ -314,8 +357,29 @@ func TestTeamRoundFailuresAndRoles(t *testing.T) {
 		t.Fatal("ушедший всё ещё в команде")
 	}
 	sixth, _ := g.join(teamUser{ID: "u6"}, "Шестой", later)
-	if r.PartOf[sixth.ID] != missing {
-		t.Fatalf("часть ушедшего не перешла новому: %d", r.PartOf[sixth.ID])
+	if len(r.PartOf[sixth.ID]) != 1 || r.PartOf[sixth.ID][0] != missing {
+		t.Fatalf("часть ушедшего не перешла новому: %v", r.PartOf[sixth.ID])
+	}
+}
+
+func TestPartOfLoadsOldAndNew(t *testing.T) {
+	var old teamRound
+	if err := json.Unmarshal([]byte(`{"part_of":{"1":0,"2":3}}`), &old); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(old.PartOf[1], partSet{0}) || !slices.Equal(old.PartOf[2], partSet{3}) {
+		t.Fatalf("старые части: %v", old.PartOf)
+	}
+	raw, err := json.Marshal(teamRound{PartOf: map[int]partSet{1: {0}, 2: {3, 4}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var next teamRound
+	if err := json.Unmarshal(raw, &next); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(next.PartOf[1], partSet{0}) || !slices.Equal(next.PartOf[2], partSet{3, 4}) {
+		t.Fatalf("новые части: %s → %v", raw, next.PartOf)
 	}
 }
 
@@ -379,6 +443,7 @@ func TestQuestionTopics(t *testing.T) {
 func TestRound2VotesAndLastAnswer(t *testing.T) {
 	g, rng, now := newTestGame(t, 4)
 	capt := g.Members[0]
+	capt.Avatar = 37
 	mustAct(t, g, capt, teamAction{Type: "answer", Option: g.round().Questions[0].Correct}, now, rng)
 	calibrate(t, g, now, rng)
 	team := []*teamMember{capt}
@@ -390,6 +455,10 @@ func TestRound2VotesAndLastAnswer(t *testing.T) {
 		team = append(team, m)
 	}
 	mustAct(t, g, capt, teamAction{Type: "next"}, now, rng)
+	roster := g.view(team[1], now).Members
+	if roster[0].ID != capt.ID || !roster[0].Captain || roster[0].Avatar != capt.Avatar {
+		t.Fatal("во втором раунде участник должен видеть тимлида с его аватаром")
+	}
 	q := g.round().Questions[0]
 	wrong := (q.Correct + 1) % 4
 
@@ -447,8 +516,23 @@ func TestRound2VotesAndLastAnswer(t *testing.T) {
 		t.Fatal("пятый теперь последний")
 	}
 	mustAct(t, g, fifth, teamAction{Type: "answer", Option: q.Correct, Confirm: true}, now, rng)
-	if g.Phase != phaseCalibration || !g.round().Outcome.Success {
+	if g.Phase != phaseResult || !g.round().Outcome.Success || g.round().Outcome.Calibrated {
 		t.Fatalf("раунд 2 после подтверждённого последнего ответа: фаза %s", g.Phase)
+	}
+	if view := g.view(fifth, now).Result; view == nil || view.Questions[0].Correct == "" {
+		t.Fatalf("после успеха раунда 2 нет разбора: %+v", view)
+	}
+	mustAct(t, g, fifth, teamAction{Type: "next"}, now, rng)
+	if g.Phase != phaseCalibration {
+		t.Fatalf("после разбора раунда 2 фаза %s", g.Phase)
+	}
+	view := g.view(fifth, now).Calibration
+	if view == nil || view.DurationMS != 10000 || view.RemainingMS != 10000 {
+		t.Fatalf("пристрелка раунда 2 без общего таймера: %+v", view)
+	}
+	mustAct(t, g, fifth, teamAction{Type: "estimate", Value: value(1024)}, now, rng)
+	if err := g.act(fifth, teamAction{Type: "estimate", Value: value(1)}, now, rng); err == nil {
+		t.Fatal("повторный ответ на пристрелке принят")
 	}
 }
 
@@ -567,16 +651,23 @@ func TestTeamGameSnapshotRoundTrip(t *testing.T) {
 // ---------------------------------------------------------------- запросы
 
 type fakeTeamBackend struct {
-	mu    sync.Mutex
-	cat   *teamCatalog
-	saved map[string]teamRecord
-	noTbl bool
+	numberSeconds int64
+	mu            sync.Mutex
+	cat           *teamCatalog
+	saved         map[string]teamRecord
+	noTbl         bool
 }
 
 func (f *fakeTeamBackend) teamLogin(_ context.Context, device string) (teamUser, error) {
 	return teamUser{ID: "user-" + device, CanPlay: !strings.HasPrefix(device, "noplay")}, nil
 }
 func (f *fakeTeamBackend) teamCatalog(context.Context) (*teamCatalog, error) { return f.cat, nil }
+func (f *fakeTeamBackend) teamNumberSeconds(context.Context) (int64, error) {
+	if f.numberSeconds == 0 {
+		return defaultNumberSeconds, nil
+	}
+	return f.numberSeconds, nil
+}
 func (f *fakeTeamBackend) teamHistory(_ context.Context, userID string) ([]teamHistoryRow, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -635,7 +726,11 @@ func (f *fakeTeamBackend) teamBoard(context.Context) ([]teamBoardRow, error) {
 	defer f.mu.Unlock()
 	var rows []teamBoardRow
 	for _, r := range f.saved {
-		rows = append(rows, teamBoardRow{ID: r.ID, TeamName: r.TeamName, Distance: r.Distance, Status: r.Status, UpdatedAt: r.UpdatedAt})
+		rows = append(rows, teamBoardRow{
+			ID: r.ID, TeamName: r.TeamName, CreatedBy: r.CreatedBy, Distance: r.Distance,
+			MembersCount: r.MembersCount, RoundsWon: r.RoundsWon, Round: r.Round,
+			Status: r.Status, UpdatedAt: r.UpdatedAt,
+		})
 	}
 	return rows, nil
 }
@@ -799,6 +894,100 @@ func TestTeamHistory(t *testing.T) {
 	a.team.flush(context.Background())
 	a.team = newTeamHub(be)
 	check()
+}
+
+func TestRound6WaitsForAllHolders(t *testing.T) {
+	g, rng, now := newTestGame(t, 4)
+	capt := g.Members[0]
+	var team []*teamMember
+	team = append(team, capt)
+	for i := 2; i <= 4; i++ {
+		m, err := g.join(teamUser{ID: fmt.Sprintf("u%d", i)}, fmt.Sprintf("Игрок %d", i), now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		team = append(team, m)
+	}
+	g.startRound(6, now, rng)
+	holders := g.holders6()
+	if len(holders) < 2 {
+		t.Fatalf("раунд 6: хранителей %d", len(holders))
+	}
+	r := g.round()
+	var correct, wrong []int
+	for i, po := range r.Pool {
+		if r.Questions[po.Q].Correct == po.O {
+			correct = append(correct, i)
+		} else if len(wrong) < 4 {
+			wrong = append(wrong, i)
+		}
+	}
+	first := holders[0]
+	bad := append(slices.Clone(correct[:3]), wrong[0])
+	for _, option := range bad {
+		mustAct(t, g, first, teamAction{Type: "toggle", Option: option}, now, rng)
+	}
+	mustAct(t, g, first, teamAction{Type: "submit"}, now, rng)
+	if g.Phase != phaseTask {
+		t.Fatalf("раунд 6 закрылся после одного хранителя: %s", g.Phase)
+	}
+	if v := g.view(holders[1], now); len(v.Task.Selected) != 0 {
+		t.Fatalf("второй хранитель видит чужой выбор: %v", v.Task.Selected)
+	}
+	for _, h := range holders[1:] {
+		for _, option := range correct {
+			mustAct(t, g, h, teamAction{Type: "toggle", Option: option}, now, rng)
+		}
+		last := h.ID == holders[len(holders)-1].ID
+		mustAct(t, g, h, teamAction{Type: "submit", Confirm: last}, now, rng)
+	}
+	if g.Phase != phaseResult || g.round().Outcome.Success || !strings.Contains(g.round().Outcome.Reason, "разные") {
+		t.Fatalf("разные наборы: фаза %s %+v", g.Phase, g.round().Outcome)
+	}
+}
+
+func TestTeamBoardGroups(t *testing.T) {
+	a, be := newTeamTestApp()
+	now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	a.team.now = func() time.Time { return now }
+	put := func(id, name, creator string, distance float64, rounds int) {
+		be.saved[id] = teamRecord{
+			ID: id, TeamName: name, CreatedBy: creator, Distance: distance, RoundsWon: rounds,
+			MembersCount: 4, Round: 6, Status: phaseFinished, UpdatedAt: now,
+		}
+	}
+	put("11111111-1111-4111-8111-111111111111", "Альфа", "user-a", 40, 3)
+	put("22222222-2222-4222-8222-222222222222", "  альфа  ", "user-a", 90, 5)
+	put("33333333-3333-4333-8333-333333333333", "Альфа", "user-b", 70, 4)
+	put("44444444-4444-4444-8444-444444444444", "Бета", "user-a", 50, 3)
+	put("55555555-5555-4555-8555-555555555555", "Гамма", "", 20, 2)
+	put("66666666-6666-4666-8666-666666666666", "Гамма", "", 10, 1)
+
+	rows, err := a.team.board(context.Background(), "11111111-1111-4111-8111-111111111111", 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 5 {
+		t.Fatalf("групп: %d %+v", len(rows), rows)
+	}
+	want := []struct {
+		name     string
+		distance float64
+		games    int
+		current  bool
+	}{
+		{"  альфа  ", 90, 2, true},
+		{"Альфа", 70, 1, false},
+		{"Бета", 50, 1, false},
+		{"Гамма", 20, 1, false},
+		{"Гамма", 10, 1, false},
+	}
+	for i, w := range want {
+		got := rows[i]
+		if got.Place != i+1 || got.TeamName != w.name || got.Distance != w.distance || got.Games != w.games || got.Current != w.current {
+			t.Fatalf("место %d: %+v, ждали %+v", i+1, got, w)
+		}
+	}
 }
 
 func TestTeamWithoutStoreTable(t *testing.T) {

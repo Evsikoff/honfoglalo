@@ -1,3 +1,141 @@
+const WARN_MS = 5000;
+
+function audioContext() {
+  const Ctx = globalThis.AudioContext || globalThis.webkitAudioContext;
+  return Ctx ? new Ctx() : null;
+}
+
+function tone(ctx, { type, from, to, duration, peak }) {
+  const t0 = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(from, t0);
+  osc.frequency.exponentialRampToValueAtTime(Math.max(1, to), t0 + duration);
+  gain.gain.setValueAtTime(0.0001, t0);
+  gain.gain.exponentialRampToValueAtTime(peak, t0 + 0.008);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(t0);
+  osc.stop(t0 + duration + 0.02);
+}
+
+// Два коротких звука для качения «Релиза»: толчок в начале и удар о метку.
+// Фоновой дорожки нет, чтобы не перекрывать голосовой чат.
+export function releaseRollSounds(target) {
+  let ctx;
+  let wantStart = false;
+  let wantLand = false;
+  let playedStart = false;
+  let playedLand = false;
+  let dead = false;
+
+  function unlock() {
+    if (dead) return;
+    ctx ??= audioContext();
+    if (!ctx) return;
+    const flush = () => {
+      if (dead || ctx.state !== 'running') return;
+      if (wantStart && !playedStart && !wantLand) {
+        playedStart = true;
+        tone(ctx, { type: 'square', from: 380, to: 160, duration: 0.045, peak: 0.045 });
+        tone(ctx, { type: 'triangle', from: 150, to: 68, duration: 0.11, peak: 0.07 });
+      }
+      if (wantLand && !playedLand) {
+        playedLand = true;
+        tone(ctx, { type: 'sine', from: 92, to: 40, duration: 0.2, peak: 0.09 });
+      }
+    };
+    if (ctx.state === 'suspended') ctx.resume().then(flush).catch(() => {});
+    else flush();
+  }
+
+  target?.addEventListener('pointerdown', unlock);
+  target?.addEventListener('keydown', unlock);
+
+  return {
+    start() {
+      wantStart = true;
+      unlock();
+    },
+    land() {
+      wantLand = true;
+      unlock();
+    },
+    stop() {
+      dead = true;
+      target?.removeEventListener('pointerdown', unlock);
+      target?.removeEventListener('keydown', unlock);
+      ctx?.close?.().catch(() => {});
+      ctx = null;
+    },
+  };
+}
+
+export function countdownSounds(form, remainingMs) {
+  const gong = new Audio('adhoc-gong.mp3');
+  let finished = false;
+  let warned = false;
+  let warnTimer;
+  let audioCtx;
+
+  function unlock() {
+    beep(true);
+  }
+
+  function beep(silent) {
+    if (finished) return;
+    audioCtx ??= audioContext();
+    if (!audioCtx) return;
+    const start = () => {
+      if (finished || silent) return;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'square';
+      osc.frequency.value = 880;
+      gain.gain.setValueAtTime(0.0001, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.12, audioCtx.currentTime + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.18);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + 0.2);
+    };
+    if (audioCtx.state === 'suspended') audioCtx.resume().then(start).catch(() => {});
+    else start();
+  }
+
+  function warn() {
+    if (finished || warned) return;
+    warned = true;
+    beep(false);
+  }
+
+  function finish(expired) {
+    if (finished) return;
+    finished = true;
+    clearTimeout(warnTimer);
+    form.removeEventListener('keydown', unlock);
+    form.removeEventListener('click', unlock);
+    if (expired) gong.play().catch(() => {});
+  }
+
+  if (remainingMs > 0) {
+    form.addEventListener('keydown', unlock);
+    form.addEventListener('click', unlock);
+    if (remainingMs > WARN_MS) warnTimer = setTimeout(warn, remainingMs - WARN_MS);
+    else warn();
+  }
+  return {
+    finish,
+    stop() {
+      finish(false);
+      gong.pause();
+    },
+  };
+}
+
 export function chooseLeastPlayed(counts, random = Math.random) {
   const min = Math.min(...counts);
   const candidates = counts.flatMap((count, i) => count === min ? [i] : []);

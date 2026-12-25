@@ -6,9 +6,17 @@
 import { h, fill, plural } from './dom.js';
 import { createTrack, ballRadius } from './snowball.js';
 import { showRules } from './rules.js';
-import { mountAdHoc } from './adhoc.js';
+import { mountMemory, memoryTitle } from './memory.js';
 import { mountWells, wellsTitle } from './wells.js';
+import { mountSwarm, swarmTitle } from './swarm.js';
+import { mountOrch, orchTitle } from './orch.js';
+import { mountChaos, chaosTitle } from './chaos.js';
+import { mountAdHoc } from './adhoc.js';
+import { mountCalibration } from './calibration.js';
+import { mountReview } from './review.js';
+import { mountTotals } from './totals.js';
 import { doorSounds } from './sounds.js';
+import { teamVoice } from './voice.js';
 
 let upcomingIntro = null;
 function openNewGame(id, frame, audio) {
@@ -24,11 +32,11 @@ const LETTERS = ['А', 'Б', 'В', 'Г'];
 const ROUNDS = [
   null,
   { title: 'Позовите того, кто знает', reward: 'S', tldr: 'Один вопрос на всех — засчитается первый ответ любого из вас.' },
-  { title: 'Договоритесь', reward: 'S + 1', tldr: 'Один вопрос — правильно должны ответить все. Кто как ответил, видно.' },
+  { title: memoryTitle, reward: 'S + 1', tldr: 'Один вопрос — правильно должны ответить все. Кто как ответил, видно.' },
   { title: wellsTitle, reward: 'S + 2', tldr: 'У каждого кусочек вопроса — вычислите, у кого правильный вариант.' },
-  { title: 'Четыре из четырёх', reward: 'S × 2', tldr: 'Четыре вопроса — все отвечают на все, и без ошибок.' },
-  { title: 'Вопросы отдельно, ответы отдельно', reward: 'S × 3', tldr: 'Вопросы у одних, варианты у других — сопоставьте.' },
-  { title: 'Всё вперемешку', reward: 'S × 4', tldr: '16 вариантов вперемешку — выберите четыре правильных.' },
+  { title: swarmTitle, reward: 'S × 2', tldr: 'Четыре вопроса — все отвечают на все, и без ошибок.' },
+  { title: orchTitle, reward: 'S × 3', tldr: 'Вопросы у одних, варианты у других — сопоставьте.' },
+  { title: chaosTitle, reward: 'S × 4', tldr: '16 вариантов вперемешку — выберите четыре правильных.' },
 ];
 const MASS_ROUNDS = new Set([2, 4, 5, 6]);
 
@@ -148,10 +156,15 @@ export function boardList(teams, empty) {
       h('span', { class: 'board-name' }, t.team_name, t.current ? h('span', { class: 'badge you' }, 'вы') : null),
       h('span', { class: 'board-bar', 'aria-hidden': 'true' }, h('i', { style: `width:${(t.distance / top) * 100}%` })),
       h('span', { class: 'board-dist' }, `${fmt(t.distance)} м`),
-      h('span', { class: 'board-meta' },
-        t.finished
-          ? `${t.members} ${plural(t.members, 'человек', 'человека', 'человек')} · пройдено ${t.rounds_won} из 6`
-          : `играет · раунд ${t.round}`))));
+      h('span', { class: 'board-meta' }, boardMeta(t)))));
+}
+
+function boardMeta(t) {
+  const games = t.games > 1 ? ` · лучшая из ${t.games} ${plural(t.games, 'игры', 'игр', 'игр')}` : '';
+  if (t.finished) {
+    return `${t.members} ${plural(t.members, 'человек', 'человека', 'человек')} · пройдено ${t.rounds_won} из 6${games}`;
+  }
+  return `играет · раунд ${t.round}${games}`;
 }
 
 // ------------------------------------------------------------------ лобби
@@ -292,7 +305,7 @@ export function mountLobby(root, { api, balance, userId }) {
     popup('Как начать игру', h('div', { class: 'win-info' },
       h('p', {}, 'Введите название команды и своё имя.'),
       h('p', {}, 'Укажите количество людей каждой специальности, включая себя. Используйте кнопки − и + или введите числа с клавиатуры. Размер команды посчитается автоматически.'),
-      h('p', {}, 'В первом раунде узнайте ответ у коллеги и выберите вариант. После верного ответа появится секретная ссылка. Соберите по ней команду для вопроса на 10 секунд.'),
+      h('p', {}, 'В первом раунде узнайте ответ у коллеги и выберите вариант. После верного ответа соберите команду по секретной ссылке. Время на числовой вопрос будет указано перед запуском этапа.'),
       h('p', {}, 'В раундах, где отвечают все, каждый участник сверх четырёх увеличивает пройденное расстояние на 10%.')));
   }
 
@@ -367,6 +380,7 @@ export function mountLobby(root, { api, balance, userId }) {
       h('div', { class: 'win-fields' },
         h('label', {}, 'Название команды', team),
         h('label', {}, 'Ваше имя', name)),
+      h('p', { class: 'win-roster-hint' }, 'Укажите состав вашей команды, который доступен прямо сейчас'),
       h('div', { class: 'win-roster' },
         h('div', { class: 'win-columns' }, h('span', {}, 'Специальность'), h('span', {}, 'Количество')),
         roles.map((sp) => h('div', { class: 'win-role' },
@@ -455,6 +469,7 @@ export function mountLobby(root, { api, balance, userId }) {
 
 export function mountTeamGame(root, { api, id }) {
   const doors = doorSounds(id);
+  const voice = teamVoice(api, id);
   let alive = true;
   let v = null; // последнее состояние партии
   let version = null;
@@ -463,7 +478,7 @@ export function mountTeamGame(root, { api, id }) {
   let flashTimer = null;
   let board = [];
   const drafts = {}; // введённое в поля: переживает перерисовку
-  const picks = {}; // раунды 1 и 2: выбранный, но ещё не отправленный вариант
+  const picks = {}; // черновик ответа первого раунда старых партий
   const keys = {};
   let rules = null; // открытые правила-сторис
 
@@ -477,7 +492,7 @@ export function mountTeamGame(root, { api, id }) {
   const trackCaption = h('div', { class: 'track-caption' });
   zones.track.append(track.el, trackCaption);
   const game = h('div', { class: 'tgame' }, zones.link, zones.round, zones.task, zones.track);
-  let adhoc, wells;
+  let adhoc, memory, wells, swarm, orch, chaos, calibration, review, totals;
   const intro = upcomingIntro?.id === id ? upcomingIntro : null;
   upcomingIntro = null;
   if (intro) showAdHoc(intro);
@@ -485,10 +500,27 @@ export function mountTeamGame(root, { api, id }) {
   fill(zones.task, loading('Подключаемся к игре…'));
   poll();
 
-  return { destroy() { alive = false; clearTimeout(flashTimer); rules?.close(); adhoc?.destroy(); wells?.destroy(); doors.stop(); } };
+  return { destroy };
+
+  function destroy() {
+    alive = false;
+    clearTimeout(flashTimer);
+    rules?.close();
+    adhoc?.destroy();
+    memory?.destroy();
+    wells?.destroy();
+    swarm?.destroy();
+    orch?.destroy();
+    chaos?.destroy();
+    calibration?.destroy();
+    review?.destroy();
+    totals?.destroy();
+    doors.stop();
+    voice.stop();
+  }
 
   function showAdHoc(opening) {
-    adhoc = mountAdHoc(root, { opening, act, restart, joinForm, parseNumber, icon, link: gameLink(id), fmt });
+    adhoc = mountAdHoc(root, { opening, act, restart, joinForm, parseNumber, icon, link: gameLink(id), fmt, voice });
   }
 
   async function restart(frame) {
@@ -518,11 +550,8 @@ export function mountTeamGame(root, { api, id }) {
       } catch (e) {
         if (!alive) return;
         if (e.status === 404 || e.status === 403 || e.status === 401) {
-          doors.stop();
-          adhoc?.destroy();
-          wells?.destroy();
+          destroy();
           fill(root, errorPanel(e.status === 404 ? 'Игра не найдена' : 'Нет доступа', e.message));
-          alive = false;
           return;
         }
         failures++;
@@ -541,24 +570,26 @@ export function mountTeamGame(root, { api, id }) {
     if (flash && flash.startsWith('Связь')) flash = null;
     document.title = `${next.team_name} — iTeam Lead`;
     render();
-    if (v.ad_hoc || wells) return;
+    if (v.ad_hoc || memory || wells || swarm || orch || chaos || calibration || review || totals) {
+      if (totals && phaseChanged) loadBoard();
+      return;
+    }
     if (phaseChanged) loadBoard();
     showRulesOnce();
   }
 
   // ---------------------------------------------------------------- правила-сторис
 
-  // Сторис показываются сами, по разу на устройство: перед каждым раундом и перед первой
-  // пристрелкой. Тому, кто видит игру впервые, сначала — карточка о самой игре.
+  // Сторис показываются сами, по разу на устройство: перед каждым раундом.
+  // Тому, кто видит игру впервые, сначала — карточка о самой игре.
   function rulesKey() {
     if (v.phase === 'task') return `r${v.round}`;
-    if (v.phase === 'calibration') return 'cal';
     return null;
   }
 
   function showRulesOnce() {
     const key = rulesKey();
-    if (wells || v.me == null || rules || !key || rulesSeen(id, key)) return;
+    if (memory || wells || swarm || orch || chaos || v.me == null || rules || !key || rulesSeen(id, key)) return;
     openRules(key);
   }
 
@@ -628,24 +659,167 @@ export function mountTeamGame(root, { api, id }) {
       adhoc.render(v, busy, flash);
       return;
     }
+    if (v.round === 2 && v.phase === 'task' && v.me != null) {
+      if (!memory) {
+        adhoc?.destroy();
+        adhoc = null;
+        calibration?.destroy();
+        calibration = null;
+        review?.destroy();
+        review = null;
+        const intro = !rulesSeen(id, 'r2');
+        markRulesSeen(id, 'r2', 'intro');
+        memory = mountMemory(root, v, { intro, voice, icon, act, link: gameLink(id), topicTags, rules: () => openRules('r2') });
+      }
+      memory.render(v, busy, flash);
+      return;
+    }
     if (v.round === 3 && v.phase === 'task' && v.me != null) {
       if (!wells) {
         adhoc?.destroy();
         adhoc = null;
+        memory?.destroy();
+        memory = null;
+        calibration?.destroy();
+        calibration = null;
+        review?.destroy();
+        review = null;
         const intro = !rulesSeen(id, 'r3-intro');
         markRulesSeen(id, 'r3-intro', 'intro');
-        wells = mountWells(root, v, { intro, icon, act, link: gameLink(id), topicTags, rules: () => openRules('r3') });
+        wells = mountWells(root, v, { intro, voice, icon, act, link: gameLink(id), topicTags, rules: () => openRules('r3') });
       }
       wells.render(v, busy, flash);
       return;
     }
-    if (adhoc || wells) {
+    if (v.round === 4 && v.phase === 'task' && v.me != null) {
+      if (!swarm) {
+        adhoc?.destroy();
+        adhoc = null;
+        memory?.destroy();
+        memory = null;
+        wells?.destroy();
+        wells = null;
+        calibration?.destroy();
+        calibration = null;
+        review?.destroy();
+        review = null;
+        const intro = !rulesSeen(id, 'r4-intro');
+        markRulesSeen(id, 'r4-intro', 'intro');
+        swarm = mountSwarm(root, v, { intro, voice, icon, act, link: gameLink(id), topicTags, rules: () => openRules('r4') });
+      }
+      swarm.render(v, busy, flash);
+      return;
+    }
+    if (v.round === 5 && v.phase === 'task' && v.me != null) {
+      if (!orch) {
+        adhoc?.destroy();
+        adhoc = null;
+        memory?.destroy();
+        memory = null;
+        wells?.destroy();
+        wells = null;
+        swarm?.destroy();
+        swarm = null;
+        calibration?.destroy();
+        calibration = null;
+        review?.destroy();
+        review = null;
+        const intro = !rulesSeen(id, 'r5-intro');
+        markRulesSeen(id, 'r5-intro', 'intro');
+        orch = mountOrch(root, v, { intro, voice, icon, act, link: gameLink(id), topicTags, rules: () => openRules('r5') });
+      }
+      orch.render(v, busy, flash);
+      return;
+    }
+    if (v.round === 6 && v.phase === 'task' && v.me != null) {
+      if (!chaos) {
+        adhoc?.destroy();
+        adhoc = null;
+        memory?.destroy();
+        memory = null;
+        wells?.destroy();
+        wells = null;
+        swarm?.destroy();
+        swarm = null;
+        orch?.destroy();
+        orch = null;
+        calibration?.destroy();
+        calibration = null;
+        review?.destroy();
+        review = null;
+        const intro = !rulesSeen(id, 'r6-intro');
+        markRulesSeen(id, 'r6-intro', 'intro');
+        chaos = mountChaos(root, v, { intro, voice, icon, act, link: gameLink(id), topicTags, rules: () => openRules('r6') });
+      }
+      chaos.render(v, busy, flash);
+      return;
+    }
+    if (v.phase === 'calibration' || (v.phase === 'result' && v.result?.calibrated)) {
+      if (!calibration) {
+        adhoc?.destroy();
+        memory?.destroy();
+        adhoc = memory = null;
+        wells?.destroy();
+        wells = null;
+        swarm?.destroy();
+        swarm = null;
+        orch?.destroy();
+        orch = null;
+        chaos?.destroy();
+        chaos = null;
+        review?.destroy();
+        review = null;
+        calibration = mountCalibration(root, { act, joinForm, parseNumber, icon, fmt, voice });
+      }
+      calibration.render(v, busy, flash);
+      return;
+    }
+    if (v.phase === 'finished' && !v.ad_hoc) {
+      if (!totals) {
+        adhoc?.destroy();
+        memory?.destroy();
+        wells?.destroy();
+        swarm?.destroy();
+        orch?.destroy();
+        chaos?.destroy();
+        calibration?.destroy();
+        review?.destroy();
+        adhoc = memory = wells = swarm = orch = chaos = calibration = review = null;
+        totals = mountTotals(root, { icon, fmt, voice });
+      }
+      totals.render(v, board);
+      return;
+    }
+    if (v.phase === 'result' && v.me != null && v.result && !v.result.calibrated && v.round >= 2) {
+      if (!review) {
+        adhoc?.destroy();
+        memory?.destroy();
+        wells?.destroy();
+        swarm?.destroy();
+        orch?.destroy();
+        chaos?.destroy();
+        calibration?.destroy();
+        adhoc = memory = wells = swarm = orch = chaos = calibration = null;
+        review = mountReview(root, v, { voice, icon, act, topicTags });
+      }
+      review.render(v, busy, flash);
+      return;
+    }
+    if (adhoc || memory || wells || swarm || orch || chaos || calibration || review || totals) {
       adhoc?.destroy();
+      memory?.destroy();
       wells?.destroy();
-      adhoc = wells = null;
+      swarm?.destroy();
+      orch?.destroy();
+      chaos?.destroy();
+      calibration?.destroy();
+      review?.destroy();
+      totals?.destroy();
+      adhoc = memory = wells = swarm = orch = chaos = calibration = review = totals = null;
       fill(root, game);
     }
     renderLink();
+    voice.show(v.me != null && v.phase !== 'finished' ? game : null);
     renderRound();
     renderTask();
     renderTrack();
@@ -783,7 +957,10 @@ export function mountTeamGame(root, { api, id }) {
   function renderTask() {
     if (!v) return;
     if (v.ad_hoc) return adhoc.render(v, busy, flash);
+    if (memory) return memory.render(v, busy, flash);
     if (wells) return wells.render(v, busy, flash);
+    if (swarm) return swarm.render(v, busy, flash);
+    if (orch) return orch.render(v, busy, flash);
     // присутствие игроков здесь не показывается: из-за него задание не перерисовываем
     const members = v.members.map((m) => [m.id, m.name, m.done, m.role]);
     const key = JSON.stringify([v.phase, v.round, v.me, v.task, v.calibration, v.result, members, v.need_members,
@@ -831,27 +1008,19 @@ export function mountTeamGame(root, { api, id }) {
 
   // ---------------------------------------------------------------- задания раундов
 
-  // options — кнопки вариантов. votes (раунд 2) — номера игроков, выбравших каждый вариант.
-  function options(opts, { selected, onPick, disabled = false, votes = null }) {
-    return h('div', { class: 'options' }, opts.map((text, i) => {
-      const who = votes ? votes[i] || [] : [];
-      return h('button', {
+  function options(opts, { selected, onPick, disabled = false }) {
+    return h('div', { class: 'options' }, opts.map((text, i) =>
+      h('button', {
         class: `option${selected === i ? ' selected' : ''}`, type: 'button', disabled: disabled || busy,
         'aria-pressed': String(selected === i), onclick: () => onPick(i),
-      },
-      h('span', { class: 'option-letter' }, LETTERS[i]),
-      h('span', { class: 'option-body' },
-        h('span', { class: 'option-text' }, text),
-        who.length ? h('span', { class: 'option-votes' }, who.map((m) =>
-          h('span', { class: `vote${m === v.me ? ' me' : ''}` }, m === v.me ? 'вы' : nameOf(m)))) : null));
-    }));
+      }, h('span', { class: 'option-letter' }, LETTERS[i]), h('span', { class: 'option-text' }, text))));
   }
 
   function questionCard(q, no, extra) {
     return h('article', { class: 'qcard-game' },
       h('div', { class: 'qcard-head' },
         no != null ? h('span', { class: 'qno' }, `Вопрос ${no}`) : null,
-        q.hard ? h('span', { class: 'badge hard' }, 'сложный') : null),
+        q.hard && v.round !== 4 ? h('span', { class: 'badge hard' }, 'сложный') : null),
       topicTags(q.topics),
       h('p', { class: 'qtext' }, q.text),
       extra);
@@ -882,7 +1051,6 @@ export function mountTeamGame(root, { api, id }) {
             confirmButton('Ответить за команду', 'Точно? Нажмите ещё раз', () => act({ type: 'answer', question: 0, option: sel }), { disabled: sel == null || busy }),
             h('span', { class: 'muted small' }, 'Засчитается первый ответ любого из команды.')));
       }
-      case 2: return answersBody(t);
       case 4:
         return h('div', { class: 'task' },
           h('div', { class: `qgrid${t.questions.length > 1 ? ' four' : ''}` }, t.questions.map((q, i) =>
@@ -897,42 +1065,9 @@ export function mountTeamGame(root, { api, id }) {
     }
   }
 
-  // answersBody — раунд 2: все отвечают на один вопрос и видят, кто как ответил. Последнему
-  // сначала показываем, что его ответ закроет раунд, и ждём подтверждения.
-  function answersBody(t) {
-    const q = t.questions[0];
-    const draft = picks[2] ?? null;
-    const rest = v.members.filter((m) => !m.done);
-    const lastOne = !t.final && v.need_members === 0 && rest.length === 1 ? rest[0] : null;
-    return h('div', { class: 'task' },
-      t.final ? h('div', { class: 'status warn-box final-warn' },
-        h('b', {}, 'Вы отвечаете последним. '),
-        'После вашего ответа будут приняты ответы всей команды, и раунд закончится. ',
-        'Посмотрите, кто как ответил, и договоритесь, пока не поздно.') : null,
-      questionCard(q, null, options(q.options, {
-        selected: t.final ? draft : q.my,
-        votes: q.votes,
-        onPick: (o) => {
-          picks[2] = o; // если сервер скажет, что ответ последний, выбор останется
-          if (t.final) renderTask();
-          else act({ type: 'answer', question: 0, option: o });
-        },
-      })),
-      t.final
-        ? h('div', { class: 'task-actions' },
-          h('button', {
-            class: 'btn primary', type: 'button', disabled: draft == null || busy,
-            onclick: () => act({ type: 'answer', question: 0, option: draft, confirm: true }),
-          }, 'Ответить и принять ответы команды'),
-          draft == null ? h('span', { class: 'muted small' }, 'Сначала выберите вариант.') : null)
-        : h('p', { class: 'muted small' }, 'Ответы видны всей команде, правильный — нет. Свой ответ можно поменять, пока не ответили все.'),
-      waiting('Ответили', true),
-      lastOne ? h('p', { class: 'status warn-box' },
-        `Остался последний ответ — ${lastOne.name}. После него будут приняты ответы всей команды.`) : null);
-  }
-
   function partsBody(t) {
     const holders = (role) => v.members.filter((m) => m.role === role).map((m) => m.name);
+    const options = t.part_options?.length ? t.part_options : (t.part_kind === 'option' && t.part_text ? [t.part_text] : []);
     const mine = t.part_kind === 'question'
       ? h('div', { class: 'part question' },
         h('div', { class: 'zone-kicker' }, 'Вам достался текст вопроса'),
@@ -941,9 +1076,9 @@ export function mountTeamGame(root, { api, id }) {
         h('p', { class: 'muted small' }, 'Прочитайте его команде: варианты ответа у других.'))
       : t.part_kind === 'option'
         ? h('div', { class: 'part option-part' },
-          h('div', { class: 'zone-kicker' }, 'Вам достался один вариант ответа'),
-          h('p', { class: 'part-option' }, t.part_text),
-          confirmButton('Мой вариант — правильный', 'Точно? Нажмите ещё раз', () => act({ type: 'claim' }), { disabled: !t.correct_shown || busy }),
+          h('div', { class: 'zone-kicker' }, options.length > 1 ? 'Вам достались два варианта ответа' : 'Вам достался один вариант ответа'),
+          options.map(text => h('p', { class: 'part-option' }, text)),
+          confirmButton(options.length > 1 ? 'Среди моих вариантов есть правильный' : 'Мой вариант — правильный', 'Точно? Нажмите ещё раз', () => act({ type: 'claim' }), { disabled: !t.correct_shown || busy }),
           !t.correct_shown ? h('p', { class: 'muted small' }, 'Нажать можно, когда правильный вариант у кого-нибудь появится.') : null)
         : h('div', { class: 'part' }, h('p', { class: 'muted' }, 'Ждём, пока вам достанется часть вопроса…'));
     return h('div', { class: 'task' },
@@ -982,7 +1117,7 @@ export function mountTeamGame(root, { api, id }) {
     const count = holder ? selected.length : (t.selected_count || 0);
     return h('div', { class: 'task' },
       holder
-        ? h('p', { class: 'role-note' }, h('b', {}, 'Вы видите все варианты. '), 'Выбор общий для всех, у кого варианты: договоритесь и отметьте ровно четыре правильных.')
+        ? h('p', { class: 'role-note' }, h('b', {}, 'Вы видите все варианты. '), 'Каждый выбирает сам: наборы должны совпасть и быть правильными.')
         : h('p', { class: 'role-note' }, h('b', {}, 'Вы видите вопросы. '), 'Читайте их вслух: варианты вперемешку у других, и выбирают они.'),
       t.questions ? h('ol', { class: 'qlist-plain' }, t.questions.map((q) =>
         h('li', {}, q.text, q.hard ? h('span', { class: 'badge hard' }, 'сложный') : null, topicTags(q.topics)))) : null,

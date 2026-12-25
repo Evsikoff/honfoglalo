@@ -59,13 +59,16 @@
   flex: none; display: grid; place-items: center; width: 36px; height: 36px;
   color: #fff; background: #000080; font: 30px/1 'IBM VGA', monospace;
 }
-.ah-options button:nth-child(2) b { background: #007168; }
-.ah-options button:nth-child(3) b { background: #800080; }
-.ah-options button:nth-child(4) b { background: #9c3400; }
+.ah-options button:nth-child(2) b, .memory-vote[data-option="1"] { background: #007168; }
+.ah-options button:nth-child(3) b, .memory-vote[data-option="2"] { background: #800080; }
+.ah-options button:nth-child(4) b, .memory-vote[data-option="3"] { background: #9c3400; }
 .ah-hint { display: flex; align-items: center; justify-content: center; text-align: left; gap: 16px; padding: 18px 8px; box-shadow: var(--groove); font-size: .94em; }
 .ah-hint b { display: block; color: #000080; }
+.ah-stage:has(> .ah-end) { overflow: hidden; }
+.ah-stage > .ah-end { margin: auto; width: min(940px, 100%); }
 .ah-end h1 { color: #850000; margin-bottom: 22px; }
 .ah-end strong, .ah-end a { display: block; margin-top: 16px; color: #000080; }
+.ah-explain { margin: 12px 0 0; font-size: .92em; }
 
 /* Поздравление тимлида */
 .ah-stage .ah-congrats { width: min(660px,100%); }
@@ -111,29 +114,53 @@
 .ah-seat.offline .ah-face { filter: grayscale(1); }
 .ah-ready { color: #006338; font-weight: bold; }
 
-/* Никаких панелей во время десятисекундного отсчёта */
-.ah-timed .ah-stage { background: white; box-shadow: var(--sunken); }
-.ah-number h1 { font-size: clamp(26px, 3.2vw, 44px); }
-.ah-entry, .ah-time { width: min(445px,100%); margin: 32px auto 0; }
-.ah-entry { position: relative; display: flex; gap: 6px; }
-.adhoc .ah-entry input { font: 30px/1 'IBM VGA',monospace; height: 62px; padding: 6px 72px 6px 14px; }
-.ah-entry b { position: absolute; right: 80px; top: 50%; transform: translateY(-50%); color: #000080; pointer-events: none; }
-.adhoc .ah-entry button { flex: 0 0 62px; font: bold 34px/1 Arial,sans-serif; color: #000080; }
-.ah-time { margin-top: 8px; background: #ddd; }
+/* На длинных вопросах сохраняем ровный левый край и короткую строку. */
+.ah-timed .ah-stage { background: #fff; box-shadow: var(--sunken); padding: clamp(18px, 5vw, 64px); }
+.ah-number { font-family: 'Segoe UI', system-ui, sans-serif; color: #14213a; }
+.ah-number h1 {
+  width: fit-content; max-width: min(100%, 40ch); margin: 0 auto;
+  font-size: clamp(22px, 1.35rem + 1vw, 36px); font-weight: 600; line-height: 1.4;
+  text-align: left; text-wrap: pretty; white-space: pre-line; font-variant-numeric: lining-nums;
+}
+.ah-entry, .ah-time { width: min(510px,100%); margin: clamp(24px, 5vh, 44px) auto 0; }
+.ah-entry { display: flex; gap: 8px; font-variant-numeric: tabular-nums; }
+.ah-answer { flex: 1; min-width: 0; display: flex; align-items: center; box-shadow: var(--sunken); padding: 3px; }
+.ah-answer:focus-within { outline: 2px solid #000080; }
+.adhoc .ah-answer input {
+  flex: 1; min-width: 0; height: 54px; padding: 0 clamp(10px, 2vw, 18px); box-shadow: none; outline: none;
+  color: #14213a; font-size: clamp(22px, 2.4vw, 28px); font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.ah-answer input::placeholder { font-size: .82em; font-weight: 400; color: #57637a; }
+.ah-clock {
+  padding: 0 clamp(10px, 2vw, 18px); border-left: 1px solid #c1c9d6;
+  white-space: nowrap; color: #000080; font-size: clamp(19px, 2vw, 23px); font-weight: 600;
+}
+.adhoc .ah-entry button { flex: 0 0 60px; font: bold 32px/1 Arial,sans-serif; color: #000080; }
+.ah-time { margin-top: 10px; background: #e0e5ef; }
 .ah-time div { background: #000080; height: 6px; transform-origin: left; }
 .urgent .ah-time div { background: var(--danger); }
-.urgent b { color: var(--danger); }
+.urgent .ah-clock { color: var(--danger); }
 
-/* Мишень, легенда и дробь */
-.ah-result > p { margin-top: 6px; }
-.ah-result h1 { font-size: clamp(20px,2vw,28px); }
+/* Мишень, легенда и дробь: экран результата целиком помещается в окно, кнопка остаётся на виду. */
+.ah-stage:has(> .ah-result) {
+  overflow: hidden;
+  padding: clamp(8px, 1.5vh, 18px) clamp(10px, 2vw, 22px);
+}
+.ah-stage > .ah-result {
+  margin: 0 auto; width: min(940px, 100%); height: 100%; min-height: 0;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.ah-result > p { margin-top: 0; flex: none; }
+.ah-result h1 { flex: none; font-size: clamp(16px, 1.5vh + 0.8vw, 28px); line-height: 1.25; }
 .ah-hits {
-  margin: 14px auto 0; padding: 22px; background: white; box-shadow: var(--sunken);
-  display: grid; grid-template-columns: 44% 1fr; align-items: center; gap: 16px;
+  flex: 1 1 auto; min-height: 0; width: 100%;
+  margin: 0 auto; padding: clamp(8px, 1.4vh, 22px); background: white; box-shadow: var(--sunken);
+  display: grid; grid-template-columns: minmax(0, 44%) minmax(0, 1fr); align-items: center; gap: clamp(8px, 1.4vh, 16px);
+  container-type: size; overflow: hidden;
 }
 .ah-board {
-  width: min(84%, 35dvh); min-width: min(225px,88%); aspect-ratio: 1; position: relative;
-  margin: 6px auto; border-radius: 50%; border: 2px solid #13134d;
+  width: min(100%, 100cqh); min-width: 0; max-height: 100%; aspect-ratio: 1; position: relative;
+  margin: auto; border-radius: 50%; border: 2px solid #13134d;
   container-type: inline-size;
   background: linear-gradient(90deg, transparent 49.8%, #0005 50%, transparent 50.2%),
     linear-gradient(transparent 49.8%, #0005 50%, transparent 50.2%),
@@ -153,7 +180,7 @@
   background: #ffffd7; color: black; border: 1px solid black; font-size: 13px;
   max-width: 98px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
 }
-.ah-legend { max-height: 38dvh; overflow: auto; }
+.ah-legend { align-self: stretch; max-height: 100%; min-height: 0; overflow: auto; }
 .ah-row {
   display: grid; grid-template-columns: 30px minmax(0,1fr) minmax(0,.68fr) 4.5em;
   align-items: center; gap: 6px; padding: 9px 3px; font-size: .93em; text-align: right;
@@ -168,14 +195,15 @@
 .ah-row small { display: block; }
 .ah-row strong { color: #000080; }
 .ah-formula {
-  display: flex; justify-content: center; align-items: center; gap: 16px; padding: 10px;
-  color: white; background: #000080; font: clamp(22px, 2.4vw, 32px)/1 'IBM VGA',monospace;
+  flex: none; display: flex; justify-content: center; align-items: center; gap: 16px; padding: clamp(6px, 1.1vh, 10px);
+  color: white; background: #000080; font: clamp(18px, 2.2vh + 0.6vw, 32px)/1 'IBM VGA',monospace;
 }
 .ah-formula b { font-weight: normal; white-space: nowrap; color: #ffea65; }
 .ah-formula > span { display: grid; font-size: .83em; }
 .ah-formula span span:first-child { border-bottom: 2px solid white; padding: 0 5px 4px; }
 .ah-formula span span:last-child { padding-top: 4px; }
-.ah-note { font-size: 14px; max-width: 760px; margin: auto; }
+.ah-note { flex: none; font-size: clamp(12px, 1.5vh, 14px); max-width: 760px; margin: 0 auto; }
+.ah-result .ah-action { flex: none; margin: 4px auto 0; }
 @media (max-width: 720px) {
   .ah-stage { padding: 16px 9px; }
   .ah-options { grid-template-columns: 1fr; gap: 6px; margin: 10px 0; }
@@ -187,11 +215,53 @@
   .ah-face { font-size: 39px; width: 62px; height: 58px; }
   .ah-face i { font-size: 25px; left: 12px; }
   .ah-gather h1 { font-size: 21px; }
-  .ah-hits { grid-template-columns: 100%; padding: 14px 9px 6px; }
-  .ah-board { width: min(72%, 230px); min-width: 0; margin: 12px auto; }
+  .ah-hits { grid-template-columns: 100%; grid-template-rows: auto minmax(0, 1fr); padding: 10px 9px 6px; }
+  .ah-board { width: min(72cqw, 46cqh, 230px); min-width: 0; margin: 4px auto; }
   .ah-formula { gap: 6px; }
   .ah-note { font-size: 13px; }
   .ah-row { grid-template-columns: 26px minmax(0,1fr) minmax(0,.6fr) 66px; }
   .ah-head span { font-size: 12px; }
-  .ah-entry input::placeholder { font-size: 22px; }
+  .ah-number h1 { font-size: clamp(21px, 5.7vw, 26px); }
+  .ah-entry { gap: 6px; }
+  .adhoc .ah-answer input { height: 48px; }
+  .adhoc .ah-entry button { flex-basis: 52px; }
 }
+@media (max-height: 450px) {
+  .ah-timed .ah-stage { padding: 14px 18px; }
+  .ah-number h1 { font-size: 20px; line-height: 1.3; }
+  .ah-entry { margin-top: 16px; }
+}
+
+/* Дорожка «Релиза» после второго этапа первого раунда */
+.ah-stage:has(.ah-roll) {
+  background: #008080; padding: 12px; display: grid; place-items: center; overflow: hidden;
+}
+.ah-stage > .ah-roll-host {
+  width: min(760px, 100%, calc((100dvh - 132px) * 480 / 270 + 16px));
+  max-height: 100%;
+}
+.ah-roll { position: relative; width: 100%; max-height: 100%; }
+.ah-roll-window { width: 100%; max-height: 100%; display: flex; flex-direction: column; }
+.ah-roll-window .win-bar { cursor: default; flex: none; }
+.ah-roll-screen { margin: 4px; background: #000; box-shadow: var(--sunken); min-height: 0; }
+.ah-roll-canvas {
+  display: block; width: 100%; height: auto;
+  image-rendering: pixelated; image-rendering: crisp-edges;
+  background: #008080;
+}
+.ah-roll-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin: 0 4px 4px; padding: 3px 6px; box-shadow: var(--groove); background: var(--face);
+  font: 13px/1.2 Tahoma, 'MS Sans Serif', Arial, sans-serif;
+}
+.ah-roll-status { min-width: 0; }
+.adhoc .ah-roll-skip, .adhoc .ah-roll-ok { min-width: 110px; font-weight: bold; }
+.ah-roll-dialog {
+  position: absolute; left: 50%; top: 28%; transform: translate(-50%, -50%);
+  width: min(340px, 92%); z-index: 2;
+}
+.ah-roll-dialog .win-bar { cursor: default; }
+.ah-roll-dialog .win-close { margin-left: auto; }
+.ah-roll-dialog-body { padding: 18px 16px 14px; text-align: center; }
+.ah-roll-dialog-body p { margin-bottom: 16px; font-weight: bold; }
+

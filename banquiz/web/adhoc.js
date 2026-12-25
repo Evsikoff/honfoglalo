@@ -1,48 +1,19 @@
-import { h, fill } from './dom.js';
+import { h, fill, plural } from './dom.js';
+import { roundWindow, invitation, portrait } from './round-window.js';
 import { celebration } from './bugle.js';
+import { calibrationResult, createNumberRound } from './calibration.js';
+import { mountReleaseRoll, releaseRollCourse, releaseRollState, shouldPlayReleaseRoll } from './release-roll.js';
 
 const title = 'Раунд 1. Ad-hoc.';
-const introMs = 5000;
-const animals = [...'🐸🦊🐼🐵🐙🦁🐨🐯🐰🐱🐶🐹🐷🦄🐲🐔🦉🐧🦖🐳🐝🦀🐮🦝'];
-const hats = ['👑', '🎩', '🎀', '🧢', '🎓', '🎉'];
 
-function portrait(member) {
-  const n = member.avatar || 0;
-  return h('span', { class: 'ah-face', 'aria-hidden': 'true', style: `--hue:${(n * 137) % 360}` },
-    animals[n % animals.length], h('i', {}, hats[member.captain ? 0 : 1 + Math.floor(n / animals.length) % (hats.length - 1)]));
-}
-
-export function mountAdHoc(root, { opening, act, restart, joinForm, parseNumber, icon, link, fmt }) {
-  const caption = h('b');
-  const bar = h('header', { class: 'win-bar' }, icon('pc', 18), caption,
-    h('a', { class: 'win-button win-close', href: '#/play', title: 'В лобби', 'aria-label': 'В лобби' }, '×'));
-  const stage = h('div', { class: 'ah-stage' });
-  const error = h('div', { class: 'ah-error', role: 'alert' });
-  const frame = h('section', { class: 'win-frame lobby adhoc', 'aria-label': title }, bar, stage, error);
-  document.body.classList.add('lobby-mode', 'adhoc-mode');
-  fill(root, frame);
-  let v, me, busy, introTimer, ticker, deadline, numberForm, lastScreen, win;
-  if (opening) {
-    caption.textContent = 'iTeam Lead';
-    const { x, y, width, height } = opening.rect;
-    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      frame.animate([{ transform: `translate(${x}px,${y}px) scale(${width / frame.offsetWidth},${height / frame.offsetHeight})` },
-        { transform: 'none' }], { duration: 280, easing: 'ease-out' });
-    }
-    const trail = ['#313fc1', '#285de6', '#1983eb', '#02c6eb', '#17ffce', '#ffdd37', '#fff'];
-    const staggerMs = 32;
-    const flightMs = introMs - (trail.length - 1) * staggerMs;
-    fill(stage, h('div', { class: 'ah-intro', 'aria-label': title, style: `--flight:${flightMs}ms` },
-      trail.map((color, i) => h('span', { style: `color:${color};animation-delay:${(trail.length - 1 - i) * staggerMs}ms`, 'aria-hidden': 'true' }, title))));
-    opening.audio.loop = true;
-    opening.audio.play().catch(() => {});
-    introTimer = setTimeout(() => {
-      introTimer = null;
-      opening.audio.pause();
-      if (v) draw();
-      else fill(stage, h('p', {}, 'Подключаемся к игре…'));
-    }, introMs);
-  }
+export function mountAdHoc(root, { opening, act, restart, joinForm, parseNumber, icon, link, fmt, voice }) {
+  let v, me, busy, lastScreen, win, roll, rollAnim;
+  const shell = roundWindow(root, { title, icon, opening, onReady() {
+    if (v) draw();
+    else fill(stage, h('p', {}, 'Подключаемся к игре…'));
+  } });
+  const { caption, bar, stage, error, frame } = shell;
+  const number = createNumberRound({ stage, parseNumber, act });
 
   return {
     render(state, sending, flash) {
@@ -57,29 +28,43 @@ export function mountAdHoc(root, { opening, act, restart, joinForm, parseNumber,
         if (previousPhase === 'task') win.show();
       }
       error.textContent = flash || '';
-      if (!introTimer) draw();
+      if (!shell.presenting) draw();
     },
     destroy() {
-      clearTimeout(introTimer);
-      clearInterval(ticker);
-      opening?.audio.pause();
+      shell.destroy();
       win?.stop();
-      document.body.classList.remove('lobby-mode', 'adhoc-mode');
+      number.destroy();
+      rollAnim?.destroy();
     },
   };
 
   function draw() {
     caption.textContent = `iTeam Lead  —  ${v.team_name}  —  ${title}`;
     const congratulating = me?.captain && v.phase === 'gather' && win?.pending;
-    const screen = congratulating ? 'congrats' : me ? v.phase : 'join';
-    if (congratulating && lastScreen === screen) return;
+    if (shouldPlayReleaseRoll(v)) roll ??= releaseRollState(v.id);
+    const rolling = me && shouldPlayReleaseRoll(v) && !roll.seen;
+    const screen = congratulating ? 'congrats' : rolling ? 'roll' : me ? v.phase : 'join';
+    if ((congratulating || rolling) && lastScreen === screen) return;
     const timed = screen === 'calibration';
     bar.hidden = timed;
     frame.classList.toggle('ah-timed', timed);
-    if (!timed) clearInterval(ticker);
-    if (screen !== lastScreen) stage.scrollTop = 0;
+    if (!timed && lastScreen === 'calibration') {
+      // Сервер может прислать результат раньше последнего тика на экране.
+      number.leave((screen === 'result' || screen === 'roll') && v.result.scores.some(p => p.timed_out));
+    }
+    if (screen !== lastScreen) {
+      stage.scrollTop = 0;
+      if (lastScreen === 'roll') {
+        rollAnim?.destroy();
+        rollAnim = null;
+      }
+    }
     lastScreen = screen;
-    if (timed) return showNumber();
+    if (timed) {
+      voice.show(frame);
+      return number.show(v, busy);
+    }
+    if (screen !== 'result' && screen !== 'gather' && screen !== 'roll') voice.stop();
     if (!me) {
       if (v.phase === 'calibration') return fill(stage, h('p', {}, 'Команда отвечает на вопрос. Дождитесь результатов.'));
       if (v.phase === 'finished') return fill(stage, h('p', {}, 'Игра уже закончилась.'));
@@ -88,8 +73,9 @@ export function mountAdHoc(root, { opening, act, restart, joinForm, parseNumber,
       return;
     }
     if (screen === 'task' && !me.captain) return fill(stage, h('p', {}, 'Тимлид отвечает на первый вопрос…'));
-    const screens = { task: choice, congrats, gather, result, finished };
+    const screens = { task: choice, congrats, gather, result, finished, roll: rollScreen };
     fill(stage, screens[screen]());
+    if (screen === 'result' || screen === 'gather' || screen === 'roll') voice.show(frame);
   }
 
   function choice() {
@@ -115,29 +101,19 @@ export function mountAdHoc(root, { opening, act, restart, joinForm, parseNumber,
       h('button', { type: 'button', class: 'ah-action', onclick: () => {
         win.dismiss();
         draw();
-      } }, 'Продолжит'));
+      } }, 'Продолжить'));
   }
 
   function finished() {
     const q = v.result.questions[0];
     return h('div', { class: 'ah-end' }, h('h1', {}, 'Неверный ответ. Игра окончена.'),
-      h('div', { class: 'ah-paper' }, h('p', {}, q.text), h('strong', {}, 'Правильный ответ — ', q.correct)),
+      h('div', { class: 'ah-paper' },
+        q.hard ? h('span', { class: 'badge hard' }, 'сложный') : null,
+        h('p', {}, q.text),
+        h('strong', {}, 'Правильный ответ — ', q.correct),
+        q.explanation ? h('p', { class: 'ah-explain' }, q.explanation) : null),
       me.captain && h('button', { class: 'ah-action', disabled: busy, onclick: () => restart(frame) }, 'Начать заново'),
       h('a', { href: '#/play' }, 'Изменить состав команды'));
-  }
-
-  function invitation() {
-    const input = h('input', { readonly: true, 'aria-label': 'Секретная ссылка', value: link, onclick: () => input.select() });
-    const copy = h('button', { onclick: async () => {
-      try {
-        await navigator.clipboard.writeText(link);
-        copy.textContent = 'Скопировано!';
-      } catch {
-        input.select();
-        copy.textContent = 'Нажми Ctrl+C';
-      }
-    } }, 'Копировать');
-    return h('div', { class: 'ah-link' }, input, copy);
   }
 
   function action(startAllowed = true) {
@@ -152,15 +128,19 @@ export function mountAdHoc(root, { opening, act, restart, joinForm, parseNumber,
   function gather() {
     const count = v.members.filter(m => m.online).length;
     const total = Math.max(v.team_size, v.members.length);
+    const seconds = v.number_seconds;
     return h('div', { class: 'ah-gather' },
       h('h1', {}, 'Теперь тренируем сбор «Ad-hoc»-встречи.'),
       me.captain && h('p', {}, 'Пригласи коллег в игру, отправив им секретную ссылку ↓'),
-      h('p', {}, 'Когда все будут готовы, нужно будет ответить на вопрос за ', h('b', {}, '10 секунд.')),
-      me.captain && invitation(),
+      h('p', {}, 'После запуска этапа каждый отвечает числом.',
+        seconds && h('b', {}, ` На ответ — ${seconds} ${plural(seconds, 'секунда', 'секунды', 'секунд')}.`)),
+      me.captain && seconds == null && h('p', { class: 'ah-warning', role: 'status' },
+        'Старая версия сервера не читает время ответа из базы. После игры перезапустите сервер через start-banquiz.bat.'),
+      me.captain && invitation(link),
       h('div', { class: 'ah-roster' },
         h('div', { class: 'ah-strip' }, h('strong', {}, v.team_name), h('b', {}, `В игре ${count} из ${total}`)),
         h('div', { class: 'ah-seats' },
-          v.members.map(m => h('div', { class: 'ah-seat' + (!m.online ? ' offline' : '') },
+          v.members.map(m => h('div', { class: 'ah-seat' + (!m.online ? ' offline' : ''), 'data-voice-id': m.id },
             portrait(m), h('b', {}, m.name, m.id === v.me ? ' (ты)' : ''),
             h('span', { class: m.online && m.ready ? 'ah-ready' : '' },
               !m.online ? 'Нет связи' : m.captain ? 'Тимлид' : m.ready ? '✓ Готов' : 'На связи'),
@@ -170,105 +150,23 @@ export function mountAdHoc(root, { opening, act, restart, joinForm, parseNumber,
       action(count === total));
   }
 
-  function showNumber() {
-    const c = v.calibration;
-    deadline = Math.min(deadline ?? Infinity, performance.now() + (c.remaining_ms || 0));
-    if (!numberForm) {
-      const field = h('input', { inputmode: 'decimal', autocomplete: 'off', placeholder: 'Твой ответ',
-        'aria-label': 'Числовой ответ', required: true, oninput: () => field.setCustomValidity('') });
-      const submit = h('button', { type: 'submit', title: 'Отправить ответ', 'aria-label': 'Отправить ответ' }, '↵');
-      const clock = h('b');
-      const line = h('div');
-      const form = h('form', { class: 'ah-number', onsubmit: e => {
-        e.preventDefault();
-        if (busy || v.calibration.my != null || performance.now() >= deadline) return;
-        const value = parseNumber(field.value);
-        if (value == null || Math.abs(value) > 1e15) {
-          field.setCustomValidity('Введи число от −10¹⁵ до 10¹⁵');
-          field.reportValidity();
-          return;
-        }
-        act({ type: 'estimate', value });
-      } }, h('h1', {}, c.text), h('div', { class: 'ah-entry' }, field, clock, submit),
-      h('div', { class: 'ah-time' }, line));
-      fill(stage, form);
-      numberForm = () => {
-        const left = Math.max(0, deadline - performance.now());
-        const answer = v.calibration.my;
-        field.readOnly = submit.disabled = busy || answer != null || !left;
-        if (answer != null) field.value = String(answer);
-        clock.textContent = Math.ceil(left / 1000) + ' с';
-        submit.textContent = answer != null ? '✓' : '↵';
-        line.style.transform = `scaleX(${left / c.duration_ms})`;
-        form.classList.toggle('urgent', left <= 3000);
-      };
-      ticker = setInterval(numberForm, 80);
-      if (c.my == null) field.focus();
-    }
-    numberForm();
+  function rollScreen() {
+    const box = h('div', { class: 'ah-roll-host' });
+    const course = releaseRollCourse(v);
+    rollAnim = mountReleaseRoll(box, {
+      from: course.from,
+      distance: course.to,
+      fmt,
+      reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
+      onDone() {
+        roll.dismiss();
+        draw();
+      },
+    });
+    return box;
   }
 
   function result() {
-    const { scores, number, s } = v.result;
-    const values = scores.map(p => fmt(p.points));
-    const sum = scores.length > 6 ? 'Сумма баллов команды' : values.join(' + ');
-    return h('div', { class: 'ah-result' },
-      h('h1', {}, number.text), h('p', {}, 'Правильный ответ — ', h('strong', {}, number.correct)),
-      target(scores, v.members, fmt),
-      h('div', { class: 'ah-formula' }, h('b', {}, 'S ='),
-        h('span', {}, h('span', {}, sum), h('span', {}, scores.length)), h('b', {}, `≈ ${fmt(s)} м`)),
-      h('p', { class: 'ah-note' }, 'Точность в процентах даёт столько же баллов. Берём модули ответа и верного числа, делим меньшее на большее и умножаем на 100. Разные знаки или один ноль дают 0, два нуля — 100. Для S усредняем баллы без округления.'),
-      action());
+    return calibrationResult(v, fmt, action());
   }
-}
-
-// Радиус задаёт точность. У равных результатов общий номер. Если места
-// мало, отдельную отметку можно выделить наведением или фокусом в легенде.
-function target(scores, members, fmt) {
-  const groups = [];
-  const board = h('div', { class: 'ah-board', 'aria-label': 'Мишень' });
-  const legend = h('div', { class: 'ah-legend' },
-    h('div', { class: 'ah-row ah-head' }, ['№', 'Участник', 'Ответ', 'Точность'].map(label => h('span', {}, label))));
-  for (const p of [...scores].sort((a, b) => b.points - a.points)) {
-    const r = (100 - p.points) / 2;
-    let group = groups.find(g => g.r === r);
-    if (!group) {
-      let best;
-      for (let k = 0; k < 48; k++) {
-        const angle = (groups.length * 2.4 - 0.7) + k * Math.PI / 24;
-        const x = r * Math.cos(angle), y = r * Math.sin(angle);
-        const gap = Math.min(...groups.map(g => Math.hypot(g.x - x, g.y - y)));
-        if (!best || gap > best.gap) best = { x, y, gap, r, hits: [] };
-      }
-      group = best;
-      groups.push(group);
-    }
-    group.hits.push(p);
-  }
-  groups.forEach(({ x, y, hits }, i) => {
-    const names = hits.map(p => p.name).join(', ');
-    const dot = () => h('b', { class: 'ah-dot' }, i + 1);
-    const crowded = groups.length > 5 || groups.some((g, j) => i !== j && Math.abs(g.x - x) < 32 && Math.abs(g.y - y) < 13);
-    const pin = h('div', { class: 'ah-hit', style: `left:${50 + x}%;top:${50 + y}%`, title: names }, dot(),
-      h('span', {}, hits[0].name, hits.length > 1 ? ` +${hits.length - 1}` : ''));
-    pin.classList.toggle('above', y > 32);
-    pin.classList.toggle('compact', crowded);
-    pin.classList.toggle('cluster', groups.some((g, j) => i !== j && Math.hypot(g.x - x, g.y - y) < 10));
-    board.append(pin);
-    hits.forEach(p => {
-      const m = members.find(m => m.id === p.member_id);
-      const highlight = () => {
-        board.querySelector('.selected')?.classList.remove('selected');
-        board.classList.add('inspect');
-        pin.classList.add('selected');
-      };
-      const reset = () => board.classList.remove('inspect');
-      legend.append(h('div', { class: 'ah-row', tabindex: 0, onmouseenter: highlight, onmouseleave: reset,
-        onfocus: highlight, onblur: reset }, dot(),
-        h('span', {}, h('b', {}, p.name), m?.ready && h('small', { class: 'ah-ready' }, ' ✓ Готов'),
-          p.timed_out && h('small', {}, ' Время вышло')),
-        h('span', {}, fmt(p.answer, 15)), h('strong', {}, fmt(p.points), '%')));
-    });
-  });
-  return h('div', { class: 'ah-hits' }, board, legend);
 }

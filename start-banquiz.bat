@@ -21,11 +21,11 @@ if not exist "%~dp0.env" (
     exit /b 1
 )
 
-echo Starting iTeam Lead at http://localhost:8790/
-start "" /min powershell.exe -NoProfile -WindowStyle Hidden -Command "Start-Sleep -Seconds 3; Start-Process 'http://localhost:8790/'"
-
-"%GO_CMD%" run ./banquiz
+echo Starting iTeam Lead...
+"%GO_CMD%" run ./banquiz -web banquiz/web -open
+set "RESULT=%ERRORLEVEL%"
 
 echo.
-echo iTeam Lead server stopped.
+if not "%RESULT%"=="0" echo iTeam Lead exited with code %RESULT%. See the error above.
 pause
+exit /b %RESULT%

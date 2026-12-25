@@ -20,6 +20,8 @@ package main
 // присутствие игроков — в team_hub.go, запросы — в team_api.go.
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"math"
 	"math/rand/v2"
@@ -151,9 +153,10 @@ type teamRound struct {
 	FirstBy int           `json:"first_by,omitempty"` // раунд 1: кто ответил за команду
 
 	// Раунд 3: части вопроса раздаются в порядке PartOrder (0 — текст вопроса, 1–4 — варианты).
-	PartOrder []int       `json:"part_order,omitempty"`
-	PartOf    map[int]int `json:"part_of,omitempty"` // участник → его часть
-	ClaimBy   int         `json:"claim_by,omitempty"`
+	// При четверых один игрок получает два варианта, поэтому у участника может быть несколько частей.
+	PartOrder []int           `json:"part_order,omitempty"`
+	PartOf    map[int]partSet `json:"part_of,omitempty"` // участник → его части
+	ClaimBy   int             `json:"claim_by,omitempty"`
 
 	// Раунд 5: наборы вариантов. Набор s — варианты вопроса SetQuestion[s], у него один хранитель.
 	SetQuestion []int `json:"set_question,omitempty"`
@@ -161,11 +164,13 @@ type teamRound struct {
 	SetPick     []int `json:"set_pick,omitempty"` // выбранный вариант, -1 — ещё нет
 	SetPickBy   []int `json:"set_pick_by,omitempty"`
 
-	// Раунд 6: все варианты вперемешку видят Holders, выбор у них общий.
-	Holders  []int        `json:"holders,omitempty"`
-	Pool     []poolOption `json:"pool,omitempty"`
-	Selected []int        `json:"selected,omitempty"` // номера в Pool
-	SubmitBy int          `json:"submit_by,omitempty"`
+	// Раунд 6: все варианты вперемешку видят Holders. Каждый выбирает сам.
+	Holders   []int           `json:"holders,omitempty"`
+	Pool      []poolOption    `json:"pool,omitempty"`
+	Picks     map[int][]int   `json:"picks,omitempty"`     // хранитель → номера в Pool
+	Submitted map[int]bool    `json:"submitted,omitempty"` // хранитель отправил четыре варианта
+	Selected  []int           `json:"selected,omitempty"`  // старые партии: общий выбор
+	SubmitBy  int             `json:"submit_by,omitempty"`
 
 	Estimates map[int]float64 `json:"estimates,omitempty"` // пристрелочный вопрос: участник → число
 
@@ -215,28 +220,67 @@ type teamSelection struct {
 }
 
 type teamGame struct {
-	AdHoc      bool          `json:"ad_hoc,omitempty"` // старые партии доигрывают по прежним правилам
-	ID         string        `json:"id"`
-	TeamName   string        `json:"team_name"`
-	TeamSize   int           `json:"team_size"`
-	CreatedBy  string        `json:"created_by"`
-	CreatedAt  time.Time     `json:"created_at"`
-	UpdatedAt  time.Time     `json:"updated_at"`
-	FinishedAt *time.Time    `json:"finished_at,omitempty"`
-	Selection  teamSelection `json:"selection"`
-	PoolSize   int           `json:"pool_size"`  // сколько вопросов подходит команде
-	PoolTotal  int           `json:"pool_total"` // сколько всего активных вопросов
-	Members    []*teamMember `json:"members"`
-	NextID     int           `json:"next_id"`
-	Round      int           `json:"round"`
-	Phase      string        `json:"phase"`
-	Rounds     []*teamRound  `json:"rounds"`
-	Distance   float64       `json:"distance"`
-	Version    int64         `json:"version"`
+	NumberSeconds int64         `json:"number_seconds,omitempty"`
+	AdHoc         bool          `json:"ad_hoc,omitempty"` // старые партии доигрывают по прежним правилам
+	ID            string        `json:"id"`
+	TeamName      string        `json:"team_name"`
+	TeamSize      int           `json:"team_size"`
+	CreatedBy     string        `json:"created_by"`
+	CreatedAt     time.Time     `json:"created_at"`
+	UpdatedAt     time.Time     `json:"updated_at"`
+	FinishedAt    *time.Time    `json:"finished_at,omitempty"`
+	Selection     teamSelection `json:"selection"`
+	PoolSize      int           `json:"pool_size"`  // сколько вопросов подходит команде
+	PoolTotal     int           `json:"pool_total"` // сколько всего активных вопросов
+	Members       []*teamMember `json:"members"`
+	NextID        int           `json:"next_id"`
+	Round         int           `json:"round"`
+	Phase         string        `json:"phase"`
+	Rounds        []*teamRound  `json:"rounds"`
+	Distance      float64       `json:"distance"`
+	Version       int64         `json:"version"`
 
 	changed  chan struct{} // закрывается при каждой перемене: так узнают ждущие запросы
 	dirty    bool          // есть несохранённые перемены
 	lastSeen time.Time     // когда кто-нибудь из игроков заходил в последний раз
+}
+
+// partSet — части вопроса у одного игрока. Старые партии хранят одну часть числом.
+type partSet []int
+
+func (p partSet) MarshalJSON() ([]byte, error) {
+	if len(p) == 1 {
+		return json.Marshal(p[0])
+	}
+	return json.Marshal([]int(p))
+}
+
+func (p *partSet) UnmarshalJSON(b []byte) error {
+	b = bytes.TrimSpace(b)
+	if len(b) > 0 && b[0] == '[' {
+		var xs []int
+		if err := json.Unmarshal(b, &xs); err != nil {
+			return err
+		}
+		*p = xs
+		return nil
+	}
+	var x int
+	if err := json.Unmarshal(b, &x); err != nil {
+		return err
+	}
+	*p = partSet{x}
+	return nil
+}
+
+func optionParts(parts []int) []int {
+	var out []int
+	for _, p := range parts {
+		if p > 0 {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 func (g *teamGame) round() *teamRound { return g.Rounds[g.Round-1] }
@@ -247,10 +291,16 @@ func (r *teamRound) ensure() {
 		r.Answers = map[int][]int{}
 	}
 	if r.PartOf == nil {
-		r.PartOf = map[int]int{}
+		r.PartOf = map[int]partSet{}
 	}
 	if r.Estimates == nil {
 		r.Estimates = map[int]float64{}
+	}
+	if r.Picks == nil {
+		r.Picks = map[int][]int{}
+	}
+	if r.Submitted == nil {
+		r.Submitted = map[int]bool{}
 	}
 }
 
@@ -264,6 +314,9 @@ func (g *teamGame) restore(now time.Time) error {
 	}
 	g.changed = make(chan struct{})
 	g.lastSeen = now
+	if g.Phase == phaseTask && g.Round == 3 {
+		g.assignParts(nil) // старая партия на четверых могла оставить вариант нерозданным
+	}
 	return nil
 }
 
@@ -408,7 +461,7 @@ func (g *teamGame) startRound(no int, now time.Time, rng *rand.Rand) {
 		for _, i := range rng.Perm(4) {
 			r.PartOrder = append(r.PartOrder, i+1)
 		}
-		r.PartOf = map[int]int{}
+		r.PartOf = map[int]partSet{}
 		g.assignParts(members)
 	case 5:
 		holders := members[:clamp(len(members)/2, 1, 4)]
@@ -432,6 +485,8 @@ func (g *teamGame) startRound(no int, now time.Time, rng *rand.Rand) {
 			}
 		}
 		rng.Shuffle(len(r.Pool), func(i, j int) { r.Pool[i], r.Pool[j] = r.Pool[j], r.Pool[i] })
+		r.Picks = map[int][]int{}
+		r.Submitted = map[int]bool{}
 		r.Selected = []int{}
 	}
 }
@@ -440,15 +495,19 @@ func clamp(v, lo, hi int) int { return max(lo, min(v, hi)) }
 
 // assignParts раздаёт части вопроса раунда 3: тем, у кого части нет, — следующую нерозданную
 // (если всё роздано — копию текста вопроса). Освободившуюся часть ушедшего игрока получает тот,
-// у кого лишняя копия текста.
+// у кого лишняя копия текста. При четверых оставшийся вариант получает один из тех, у кого уже есть вариант.
 func (g *teamGame) assignParts(order []*teamMember) {
 	r := g.round()
 	held := map[int]bool{}
-	for _, m := range g.active() {
-		if p, ok := r.PartOf[m.ID]; ok {
-			held[p] = true
+	markHeld := func() {
+		held = map[int]bool{}
+		for _, m := range g.active() {
+			for _, p := range r.PartOf[m.ID] {
+				held[p] = true
+			}
 		}
 	}
+	markHeld()
 	next := func() (int, bool) {
 		for _, p := range r.PartOrder {
 			if !held[p] {
@@ -461,28 +520,94 @@ func (g *teamGame) assignParts(order []*teamMember) {
 		if _, ok := r.PartOf[m.ID]; ok || m.Removed {
 			continue
 		}
+		if donor, extra, ok := g.sharedOption(); ok {
+			r.PartOf[donor] = withoutPart(r.PartOf[donor], extra)
+			r.PartOf[m.ID] = partSet{extra}
+			held[extra] = true
+			continue
+		}
 		p, ok := next()
 		if !ok {
 			p = 0
 		}
-		r.PartOf[m.ID] = p
+		r.PartOf[m.ID] = partSet{p}
 		held[p] = true
 	}
 	for {
 		p, ok := next()
 		if !ok {
-			return
+			break
 		}
 		var copies []*teamMember
 		for _, m := range g.active() {
-			if part, has := r.PartOf[m.ID]; has && part == 0 {
+			if parts := r.PartOf[m.ID]; len(parts) == 1 && parts[0] == 0 {
 				copies = append(copies, m)
 			}
 		}
 		if len(copies) < 2 {
+			break
+		}
+		r.PartOf[copies[len(copies)-1].ID] = partSet{p}
+		held[p] = true
+	}
+	g.shareOptionsIfFour()
+}
+
+func withoutPart(parts partSet, drop int) partSet {
+	out := make(partSet, 0, len(parts))
+	for _, p := range parts {
+		if p != drop {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// sharedOption — лишний вариант у игрока, которому при четверых достались два.
+func (g *teamGame) sharedOption() (donor int, extra int, ok bool) {
+	if len(g.active()) < 5 {
+		return 0, 0, false
+	}
+	r := g.round()
+	for _, m := range g.active() {
+		opts := optionParts(r.PartOf[m.ID])
+		if len(opts) >= 2 {
+			return m.ID, opts[len(opts)-1], true
+		}
+	}
+	return 0, 0, false
+}
+
+// shareOptionsIfFour отдаёт нерозданные варианты, если в команде ровно четверо.
+func (g *teamGame) shareOptionsIfFour() {
+	if len(g.active()) != 4 {
+		return
+	}
+	r := g.round()
+	held := map[int]bool{}
+	for _, m := range g.active() {
+		for _, p := range r.PartOf[m.ID] {
+			held[p] = true
+		}
+	}
+	for _, p := range r.PartOrder {
+		if p == 0 || held[p] {
+			continue
+		}
+		var taker *teamMember
+		for _, m := range g.active() {
+			opts := optionParts(r.PartOf[m.ID])
+			if len(opts) == 0 {
+				continue
+			}
+			if taker == nil || len(opts) < len(optionParts(r.PartOf[taker.ID])) {
+				taker = m
+			}
+		}
+		if taker == nil {
 			return
 		}
-		r.PartOf[copies[len(copies)-1].ID] = p
+		r.PartOf[taker.ID] = append(r.PartOf[taker.ID], p)
 		held[p] = true
 	}
 }
@@ -490,8 +615,9 @@ func (g *teamGame) assignParts(order []*teamMember) {
 // correctShown — показан ли кому-нибудь из команды правильный вариант (раунд 3).
 func (g *teamGame) correctShown() bool {
 	r := g.round()
+	want := r.Questions[0].Correct + 1
 	for _, m := range g.active() {
-		if p, ok := r.PartOf[m.ID]; ok && p == r.Questions[0].Correct+1 {
+		if slices.Contains(r.PartOf[m.ID], want) {
 			return true
 		}
 	}
@@ -505,7 +631,7 @@ func (g *teamGame) join(u teamUser, name string, now time.Time) (*teamMember, er
 	if g.Phase == phaseFinished {
 		return nil, conflict("Игра уже закончилась: присоединиться нельзя")
 	}
-	if g.adHocRound() && g.Phase == phaseCalibration {
+	if g.timedCalibration() {
 		return nil, conflict("Сейчас идёт отсчёт. Присоединитесь после ответа команды")
 	}
 	if m := g.memberByUser(u.ID); m != nil {
@@ -588,13 +714,15 @@ func (g *teamGame) remove(by *teamMember, id int, now time.Time) error {
 		}
 	case 6:
 		r.Holders = slices.DeleteFunc(r.Holders, func(h int) bool { return h == m.ID })
+		delete(r.Picks, m.ID)
+		delete(r.Submitted, m.ID)
 		if len(r.Holders) == 0 {
 			if cands := online(g.active()); len(cands) > 0 {
 				r.Holders = []int{cands[0].ID}
 			}
 		}
 	}
-	g.checkTask()
+	g.checkTask(now)
 	return nil
 }
 
@@ -621,6 +749,10 @@ func (g *teamGame) act(m *teamMember, a teamAction, now time.Time, rng *rand.Ran
 		if err := g.checkAdHocAction(m, a, now); err != nil {
 			return err
 		}
+	} else if a.Type == "estimate" {
+		if err := g.checkTimedEstimate(m, now); err != nil {
+			return err
+		}
 	}
 	inTask := func(rounds ...int) error {
 		if g.Phase != phaseTask || !slices.Contains(rounds, g.Round) {
@@ -644,7 +776,7 @@ func (g *teamGame) act(m *teamMember, a teamAction, now time.Time, rng *rand.Ran
 		for _, player := range g.Members {
 			player.Ready = false
 		}
-		end := now.Add(adHocDuration)
+		end := now.Add(g.numberDuration())
 		r.Deadline = &end
 		g.Phase = phaseCalibration
 	case "answer":
@@ -659,12 +791,12 @@ func (g *teamGame) act(m *teamMember, a teamAction, now time.Time, rng *rand.Ran
 			r.FirstBy = m.ID
 			q := r.Questions[0]
 			if a.Option == q.Correct {
-				g.finishTask(true, m.Name+" ответил(а) правильно")
+				g.finishTask(true, m.Name+" ответил(а) правильно", now)
 				if g.adHocRound() {
 					g.Phase = phaseGather
 				}
 			} else {
-				g.finishTask(false, m.Name+" ответил(а) неверно")
+				g.finishTask(false, m.Name+" ответил(а) неверно", now)
 				if g.adHocRound() {
 					g.Phase, g.FinishedAt = phaseFinished, &now
 				}
@@ -683,23 +815,31 @@ func (g *teamGame) act(m *teamMember, a teamAction, now time.Time, rng *rand.Ran
 		}
 		ans[a.Question] = a.Option
 		r.Answers[m.ID] = ans
-		g.checkTask()
+		g.checkTask(now)
 	case "claim":
 		if err := inTask(3); err != nil {
 			return err
 		}
-		p, ok := r.PartOf[m.ID]
-		if !ok || p == 0 {
+		opts := optionParts(r.PartOf[m.ID])
+		if len(opts) == 0 {
 			return conflict("У вас текст вопроса, а не вариант ответа")
 		}
 		if !g.correctShown() {
 			return conflict("Правильного варианта пока нет ни у кого: позовите ещё людей")
 		}
 		r.ClaimBy = m.ID
-		if p-1 == r.Questions[0].Correct {
-			g.finishTask(true, fmt.Sprintf("Правильный вариант был у игрока %s, и команда его нашла", m.Name))
+		correct := false
+		for _, p := range opts {
+			if p-1 == r.Questions[0].Correct {
+				correct = true
+			}
+		}
+		if correct {
+			g.finishTask(true, fmt.Sprintf("Правильный вариант был у игрока %s, и команда его нашла", m.Name), now)
+		} else if len(opts) > 1 {
+			g.finishTask(false, fmt.Sprintf("У игрока %s были неверные варианты", m.Name), now)
 		} else {
-			g.finishTask(false, fmt.Sprintf("У игрока %s был неверный вариант", m.Name))
+			g.finishTask(false, fmt.Sprintf("У игрока %s был неверный вариант", m.Name), now)
 		}
 	case "pick":
 		if err := inTask(5); err != nil {
@@ -716,7 +856,7 @@ func (g *teamGame) act(m *teamMember, a teamAction, now time.Time, rng *rand.Ran
 		}
 		r.SetPick[a.Set] = a.Option
 		r.SetPickBy[a.Set] = m.ID
-		g.checkTask()
+		g.checkTask(now)
 	case "toggle":
 		if err := inTask(6); err != nil {
 			return err
@@ -727,14 +867,16 @@ func (g *teamGame) act(m *teamMember, a teamAction, now time.Time, rng *rand.Ran
 		if a.Option < 0 || a.Option >= len(r.Pool) {
 			return invalid("Нет такого варианта")
 		}
-		if i := slices.Index(r.Selected, a.Option); i >= 0 {
-			r.Selected = slices.Delete(r.Selected, i, i+1)
+		picks := r.Picks[m.ID]
+		if i := slices.Index(picks, a.Option); i >= 0 {
+			r.Picks[m.ID] = slices.Delete(picks, i, i+1)
 		} else {
-			if len(r.Selected) >= len(r.Questions) {
+			if len(picks) >= len(r.Questions) {
 				return conflict("Уже выбрано %d варианта: сначала снимите один", len(r.Questions))
 			}
-			r.Selected = append(r.Selected, a.Option)
+			r.Picks[m.ID] = append(picks, a.Option)
 		}
+		delete(r.Submitted, m.ID)
 	case "submit":
 		if err := inTask(6); err != nil {
 			return err
@@ -742,22 +884,15 @@ func (g *teamGame) act(m *teamMember, a teamAction, now time.Time, rng *rand.Ran
 		if !g.holds6(m.ID) {
 			return conflict("Ответ отправляют те, кто видит варианты")
 		}
-		if len(r.Selected) != len(r.Questions) {
+		if len(r.Picks[m.ID]) != len(r.Questions) {
 			return conflict("Выберите ровно %d варианта", len(r.Questions))
 		}
+		if g.lastHolder6(m) && !a.Confirm {
+			return conflict("Вы отправляете последним: раунд закроется. Подтвердите ответ")
+		}
+		r.Submitted[m.ID] = true
 		r.SubmitBy = m.ID
-		wrong := 0
-		for _, i := range r.Selected {
-			po := r.Pool[i]
-			if r.Questions[po.Q].Correct != po.O {
-				wrong++
-			}
-		}
-		if wrong == 0 {
-			g.finishTask(true, "Все четыре варианта верные")
-		} else {
-			g.finishTask(false, fmt.Sprintf("Неверных вариантов: %d из %d", wrong, len(r.Questions)))
-		}
+		g.checkTask(now)
 	case "estimate":
 		if g.Phase != phaseCalibration {
 			return conflict("Пристрелочный вопрос уже закрыт")
@@ -770,6 +905,10 @@ func (g *teamGame) act(m *teamMember, a teamAction, now time.Time, rng *rand.Ran
 	case "next":
 		if g.Phase != phaseResult {
 			return conflict("Раунд ещё не закончился")
+		}
+		if o := g.round().Outcome; o != nil && o.Success && !o.Calibrated {
+			g.startCalibration(now)
+			return nil
 		}
 		if g.Round == teamRoundsTotal {
 			g.Phase = phaseFinished
@@ -800,13 +939,21 @@ func plural(n int, one, few, many string) string {
 	}
 }
 
-func (g *teamGame) finishTask(success bool, reason string) {
-	g.round().Outcome = &teamOutcome{Success: success, Reason: reason}
-	if success {
-		g.Phase = phaseCalibration
-	} else {
-		g.Phase = phaseResult
+func (g *teamGame) startCalibration(now time.Time) {
+	g.Phase = phaseCalibration
+	if !g.adHocRound() {
+		end := now.Add(g.numberDuration())
+		g.round().Deadline = &end
 	}
+}
+
+func (g *teamGame) finishTask(success bool, reason string, now time.Time) {
+	g.round().Outcome = &teamOutcome{Success: success, Reason: reason}
+	if success && g.Round == 1 {
+		g.startCalibration(now)
+		return
+	}
+	g.Phase = phaseResult
 }
 
 // answeredAll — игрок ответил на все вопросы раунда (раунды 2 и 4).
@@ -835,7 +982,7 @@ func (g *teamGame) lastToAnswer(m *teamMember) bool {
 }
 
 // checkTask завершает раунд, где ждут ответов от всех (2, 4) или по всем наборам (5).
-func (g *teamGame) checkTask() {
+func (g *teamGame) checkTask(now time.Time) {
 	if g.Phase != phaseTask {
 		return
 	}
@@ -859,9 +1006,9 @@ func (g *teamGame) checkTask() {
 			}
 		}
 		if len(wrong) == 0 {
-			g.finishTask(true, "Все ответили правильно")
+			g.finishTask(true, "Все ответили правильно", now)
 		} else {
-			g.finishTask(false, "Ошиблись: "+strings.Join(wrong, ", "))
+			g.finishTask(false, "Ошиблись: "+strings.Join(wrong, ", "), now)
 		}
 	case 5:
 		if slices.Contains(r.SetPick, -1) {
@@ -874,11 +1021,90 @@ func (g *teamGame) checkTask() {
 			}
 		}
 		if len(wrong) == 0 {
-			g.finishTask(true, "Во всех наборах выбраны правильные варианты")
+			g.finishTask(true, "Во всех наборах выбраны правильные варианты", now)
 		} else {
-			g.finishTask(false, "Неверно выбрано в наборах: "+strings.Join(wrong, ", "))
+			g.finishTask(false, "Неверно выбрано в наборах: "+strings.Join(wrong, ", "), now)
+		}
+	case 6:
+		active := g.active()
+		if len(active) < g.TeamSize {
+			return
+		}
+		holders := g.holders6()
+		if len(holders) == 0 {
+			return
+		}
+		for _, m := range holders {
+			if !r.Submitted[m.ID] || len(r.Picks[m.ID]) != len(r.Questions) {
+				return
+			}
+		}
+		same := true
+		first := r.Picks[holders[0].ID]
+		for _, m := range holders[1:] {
+			if !samePickSet(first, r.Picks[m.ID]) {
+				same = false
+				break
+			}
+		}
+		wrong := 0
+		for _, i := range first {
+			po := r.Pool[i]
+			if r.Questions[po.Q].Correct != po.O {
+				wrong++
+			}
+		}
+		switch {
+		case !same:
+			g.finishTask(false, "Выбраны разные наборы вариантов", now)
+		case wrong > 0:
+			g.finishTask(false, fmt.Sprintf("Неверных вариантов: %d из %d", wrong, len(r.Questions)), now)
+		default:
+			g.finishTask(true, "Все, кто видит варианты, выбрали одинаковые правильные ответы", now)
 		}
 	}
+}
+
+func (g *teamGame) holders6() []*teamMember {
+	var out []*teamMember
+	for _, m := range g.active() {
+		if g.holds6(m.ID) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func (g *teamGame) lastHolder6(m *teamMember) bool {
+	if g.Phase != phaseTask || g.Round != 6 || m == nil || m.Removed || !g.holds6(m.ID) {
+		return false
+	}
+	if len(g.active()) < g.TeamSize {
+		return false
+	}
+	r := g.round()
+	for _, x := range g.holders6() {
+		if x.ID == m.ID {
+			if r.Submitted[x.ID] {
+				return false
+			}
+			continue
+		}
+		if !r.Submitted[x.ID] {
+			return false
+		}
+	}
+	return true
+}
+
+func samePickSet(a, b []int) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	aa, bb := slices.Clone(a), slices.Clone(b)
+	slices.Sort(aa)
+	slices.Sort(bb)
+	return slices.Equal(aa, bb)
 }
 
 // checkCalibration считает S и откат, когда на пристрелочный вопрос ответили все.
@@ -921,25 +1147,26 @@ func (g *teamGame) checkCalibration() {
 // ---------------------------------------------------------------- что видит игрок
 
 type teamView struct {
-	AdHoc       bool             `json:"ad_hoc,omitempty"`
-	Restart     *teamCreateInput `json:"restart,omitempty"`
-	ID          string           `json:"id"`
-	Version     int64            `json:"version"`
-	TeamName    string           `json:"team_name"`
-	TeamSize    int              `json:"team_size"`
-	PoolSize    int              `json:"pool_size"`
-	PoolTotal   int              `json:"pool_total"`
-	Me          *int             `json:"me"` // номер игрока в команде; null — ещё не присоединился
-	Members     []memberView     `json:"members"`
-	Round       int              `json:"round"`
-	Phase       string           `json:"phase"`
-	Distance    float64          `json:"distance"`
-	Multiplier  float64          `json:"multiplier"`   // снежная масса команды сейчас
-	NeedMembers int              `json:"need_members"` // скольких не хватает до заявленного размера
-	History     []historyView    `json:"history"`
-	Task        *taskView        `json:"task,omitempty"`
-	Calibration *calibrationView `json:"calibration,omitempty"`
-	Result      *resultView      `json:"result,omitempty"`
+	NumberSeconds int64            `json:"number_seconds,omitempty"`
+	AdHoc         bool             `json:"ad_hoc,omitempty"`
+	Restart       *teamCreateInput `json:"restart,omitempty"`
+	ID            string           `json:"id"`
+	Version       int64            `json:"version"`
+	TeamName      string           `json:"team_name"`
+	TeamSize      int              `json:"team_size"`
+	PoolSize      int              `json:"pool_size"`
+	PoolTotal     int              `json:"pool_total"`
+	Me            *int             `json:"me"` // номер игрока в команде; null — ещё не присоединился
+	Members       []memberView     `json:"members"`
+	Round         int              `json:"round"`
+	Phase         string           `json:"phase"`
+	Distance      float64          `json:"distance"`
+	Multiplier    float64          `json:"multiplier"`   // снежная масса команды сейчас
+	NeedMembers   int              `json:"need_members"` // скольких не хватает до заявленного размера
+	History       []historyView    `json:"history"`
+	Task          *taskView        `json:"task,omitempty"`
+	Calibration   *calibrationView `json:"calibration,omitempty"`
+	Result        *resultView      `json:"result,omitempty"`
 }
 
 type memberView struct {
@@ -987,7 +1214,8 @@ type taskView struct {
 
 	PartKind     string     `json:"part_kind,omitempty"` // раунд 3: question или option
 	PartText     string     `json:"part_text,omitempty"`
-	PartTopics   []topicTag `json:"part_topics,omitempty"` // темы, если достался текст вопроса
+	PartOptions  []string   `json:"part_options,omitempty"` // раунд 3: варианты этого игрока
+	PartTopics   []topicTag `json:"part_topics,omitempty"`  // темы, если достался текст вопроса
 	CorrectShown bool       `json:"correct_shown,omitempty"`
 	PartsShown   int        `json:"parts_shown,omitempty"`
 	PartsTotal   int        `json:"parts_total,omitempty"`
@@ -996,6 +1224,7 @@ type taskView struct {
 	Pool          []string `json:"pool,omitempty"`
 	Selected      []int    `json:"selected,omitempty"`
 	SelectedCount int      `json:"selected_count,omitempty"`
+	HoldersTotal  int      `json:"holders_total,omitempty"`
 }
 
 type calibrationView struct {
@@ -1038,6 +1267,13 @@ type resultView struct {
 	Number     *revealView  `json:"number,omitempty"`
 	Questions  []revealView `json:"questions"`
 	Selected   []answerView `json:"selected,omitempty"` // раунд 6: что выбрала команда
+	Picks      []holderPick `json:"picks,omitempty"`    // раунд 6: выбор каждого хранителя
+}
+
+type holderPick struct {
+	Name     string       `json:"name"`
+	Selected []answerView `json:"selected"`
+	OK       bool         `json:"ok"`
 }
 
 func (g *teamGame) view(me *teamMember, now time.Time) teamView {
@@ -1057,7 +1293,10 @@ func (g *teamGame) view(me *teamMember, now time.Time) teamView {
 	for _, m := range active {
 		mv := memberView{ID: m.ID, Name: m.Name, Online: m.isOnline(now), Captain: m.UserID == g.CreatedBy}
 		if v.AdHoc {
-			mv.Ready, mv.Avatar = m.Ready, m.Avatar
+			mv.Ready = m.Ready
+		}
+		if v.AdHoc || g.Round == 2 {
+			mv.Avatar = m.Avatar
 		}
 		switch {
 		case g.Phase == phaseCalibration:
@@ -1066,9 +1305,9 @@ func (g *teamGame) view(me *teamMember, now time.Time) teamView {
 		case g.Round == 2 || g.Round == 4:
 			mv.Done = r.answeredAll(m.ID)
 		case g.Round == 3:
-			if p, ok := r.PartOf[m.ID]; ok {
+			if parts, ok := r.PartOf[m.ID]; ok && len(parts) > 0 {
 				mv.Role = "option"
-				if p == 0 {
+				if slices.Contains(parts, 0) {
 					mv.Role = "question"
 				}
 			}
@@ -1087,6 +1326,7 @@ func (g *teamGame) view(me *teamMember, now time.Time) teamView {
 			mv.Role = "viewer"
 			if g.holds6(m.ID) {
 				mv.Role = "holder"
+				mv.Done = r.Submitted[m.ID]
 			}
 		}
 		v.Members = append(v.Members, mv)
@@ -1102,14 +1342,16 @@ func (g *teamGame) view(me *teamMember, now time.Time) teamView {
 		return v // чужому — только общая картина: команда, раунд, ком
 	}
 	switch g.Phase {
+	case phaseGather:
+		v.NumberSeconds = int64(g.numberDuration() / time.Second)
 	case phaseTask:
 		if !v.AdHoc || me.UserID == g.CreatedBy {
 			v.Task = g.taskView(me)
 		}
 	case phaseCalibration:
 		c := &calibrationView{Text: r.Calibration.Text, Topics: r.Calibration.Topics, Total: len(active)}
-		if v.AdHoc && r.Deadline != nil {
-			c.DurationMS = adHocDuration.Milliseconds()
+		if r.Deadline != nil {
+			c.DurationMS = g.numberDuration().Milliseconds()
 			c.RemainingMS = max(0, r.Deadline.Sub(now).Milliseconds())
 		}
 		for _, m := range active {
@@ -1177,17 +1419,20 @@ func (g *teamGame) taskView(me *teamMember) *taskView {
 		t.PartsTotal = 1 + len(q.Options)
 		held := map[int]bool{}
 		for _, m := range g.active() {
-			if p, ok := r.PartOf[m.ID]; ok {
+			for _, p := range r.PartOf[m.ID] {
 				held[p] = true
 			}
 		}
 		t.PartsShown = len(held)
 		t.CorrectShown = g.correctShown()
-		if p, ok := r.PartOf[me.ID]; ok {
-			if p == 0 {
+		if parts, ok := r.PartOf[me.ID]; ok && len(parts) > 0 {
+			if slices.Contains(parts, 0) {
 				t.PartKind, t.PartText, t.PartTopics = "question", q.Text, q.Topics
 			} else {
-				t.PartKind, t.PartText = "option", q.Options[p-1]
+				for _, p := range optionParts(parts) {
+					t.PartOptions = append(t.PartOptions, q.Options[p-1])
+				}
+				t.PartKind, t.PartText = "option", t.PartOptions[0]
 			}
 		}
 	case 5:
@@ -1224,12 +1469,19 @@ func (g *teamGame) taskView(me *teamMember) *taskView {
 		if !mine || len(r.Holders) >= len(g.active()) {
 			questions(false)
 		}
-		t.SelectedCount = len(r.Selected)
+		holders := g.holders6()
+		t.HoldersTotal = len(holders)
+		for _, h := range holders {
+			if r.Submitted[h.ID] {
+				t.SelectedCount++
+			}
+		}
+		t.Final = g.lastHolder6(me)
 		if mine {
 			for _, po := range r.Pool {
 				t.Pool = append(t.Pool, r.Questions[po.Q].Options[po.O])
 			}
-			t.Selected = slices.Clone(r.Selected)
+			t.Selected = slices.Clone(r.Picks[me.ID])
 		}
 	}
 	return t
@@ -1258,7 +1510,10 @@ func (g *teamGame) resultView(r *teamRound) *resultView {
 			}
 		case 3:
 			for _, m := range g.Members {
-				if p, ok := r.PartOf[m.ID]; ok && p > 0 && !m.Removed {
+				if m.Removed {
+					continue
+				}
+				for _, p := range optionParts(r.PartOf[m.ID]) {
 					rv.Answers = append(rv.Answers, answerView{Name: m.Name, Text: q.Options[p-1], OK: p-1 == q.Correct, Claimed: r.ClaimBy == m.ID})
 				}
 			}
@@ -1272,10 +1527,37 @@ func (g *teamGame) resultView(r *teamRound) *resultView {
 		res.Questions = append(res.Questions, rv)
 	}
 	if g.Round == 6 {
-		for _, i := range r.Selected {
-			po := r.Pool[i]
-			q := r.Questions[po.Q]
-			res.Selected = append(res.Selected, answerView{Text: q.Options[po.O], OK: q.Correct == po.O})
+		reveal := func(ids []int) []answerView {
+			out := make([]answerView, 0, len(ids))
+			for _, i := range ids {
+				if i < 0 || i >= len(r.Pool) {
+					continue
+				}
+				po := r.Pool[i]
+				q := r.Questions[po.Q]
+				out = append(out, answerView{Text: q.Options[po.O], OK: q.Correct == po.O})
+			}
+			return out
+		}
+		if len(r.Picks) > 0 {
+			for _, m := range g.Members {
+				if m.Removed || !slices.Contains(r.Holders, m.ID) {
+					continue
+				}
+				picks := reveal(r.Picks[m.ID])
+				ok := len(picks) == len(r.Questions)
+				for _, a := range picks {
+					if !a.OK {
+						ok = false
+					}
+				}
+				res.Picks = append(res.Picks, holderPick{Name: m.Name, Selected: picks, OK: ok})
+			}
+			if len(res.Picks) > 0 {
+				res.Selected = res.Picks[0].Selected
+			}
+		} else {
+			res.Selected = reveal(r.Selected)
 		}
 	}
 	return res

@@ -51,6 +51,7 @@ type teamRecord struct {
 type teamBoardRow struct {
 	ID           string    `json:"id"`
 	TeamName     string    `json:"team_name"`
+	CreatedBy    string    `json:"created_by"`
 	Distance     float64   `json:"distance"`
 	MembersCount int       `json:"members_count"`
 	RoundsWon    int       `json:"rounds_won"`
@@ -63,6 +64,7 @@ type teamBoardRow struct {
 type teamBackend interface {
 	teamHistory(ctx context.Context, userID string) ([]teamHistoryRow, error)
 	teamLogin(ctx context.Context, device string) (teamUser, error)
+	teamNumberSeconds(ctx context.Context) (int64, error)
 	teamCatalog(ctx context.Context) (*teamCatalog, error)
 	teamAsked(ctx context.Context, userID string) (map[int64]bool, error)
 	teamSave(ctx context.Context, rec teamRecord) error
@@ -180,6 +182,15 @@ type teamCreateInput struct {
 	teamSelection
 }
 
+func (h *teamHub) numberSeconds(ctx context.Context) int64 {
+	seconds, err := h.backend.teamNumberSeconds(ctx)
+	if err != nil {
+		log.Printf("team: timer.number_sec: %v, используем %d с", err, defaultNumberSeconds)
+		return defaultNumberSeconds
+	}
+	return seconds
+}
+
 func (h *teamHub) create(ctx context.Context, u teamUser, in teamCreateInput) (string, error) {
 	team, err := cleanName(in.TeamName, teamNameMax, "название команды")
 	if err != nil {
@@ -212,6 +223,11 @@ func (h *teamHub) create(ctx context.Context, u teamUser, in teamCreateInput) (s
 	if err != nil {
 		return "", err
 	}
+	// Читаем отдельно от кэша каталога и до блокировки остальных партий.
+	var seconds int64
+	if len(sel.SpecialtyIDs) > 0 {
+		seconds = h.numberSeconds(ctx)
+	}
 	now := h.now()
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -223,6 +239,7 @@ func (h *teamHub) create(ctx context.Context, u teamUser, in teamCreateInput) (s
 		return "", err
 	}
 	g := newTeamGame(newGameID(), team, in.TeamSize, u, player, sel, rounds, poolSize, len(cat.Questions), now, h.rng)
+	g.NumberSeconds = seconds
 	h.games[g.ID] = g
 	return g.ID, nil
 }
@@ -373,6 +390,11 @@ func (h *teamHub) game(ctx context.Context, id string) (*teamGame, error) {
 	if err := loaded.restore(h.now()); err != nil {
 		return nil, err
 	}
+	// Старая партия без сохранённого лимита: уже идущий отсчёт не меняем.
+	if loaded.adHocRound() && loaded.NumberSeconds == 0 && (loaded.Phase == phaseTask || loaded.Phase == phaseGather) {
+		loaded.NumberSeconds = h.numberSeconds(ctx)
+		loaded.dirty = true
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if g := h.games[id]; g != nil { // пока читали, партию уже подняли
@@ -490,7 +512,7 @@ func (h *teamHub) act(ctx context.Context, id string, u teamUser, a teamAction) 
 		return teamView{}, err
 	}
 	g.touch(now)
-	if a.Type == "start_stage" {
+	if g.Phase == phaseCalibration {
 		h.armAdHoc(g)
 	}
 	return g.view(m, now), nil
@@ -507,6 +529,7 @@ type teamBoardEntry struct {
 	Round     int     `json:"round"`
 	Finished  bool    `json:"finished"`
 	Current   bool    `json:"current"`
+	Games     int     `json:"games"`
 }
 
 // board — как далеко докатили ком команды: законченные партии и недавние незаконченные.
@@ -531,37 +554,74 @@ func (h *teamHub) board(ctx context.Context, current string, limit int) ([]teamB
 	}
 	h.mu.Unlock()
 	now := h.now()
-	var list []teamBoardRow
+	type boardGroup struct {
+		best    teamBoardRow
+		games   int
+		current bool
+	}
+	groups := map[string]*boardGroup{}
+	var list []*boardGroup
 	for _, r := range rows {
-		if r.Status == phaseFinished || r.ID == current || now.Sub(r.UpdatedAt) < teamBoardRecent {
-			list = append(list, r)
+		if r.Status != phaseFinished && r.ID != current && now.Sub(r.UpdatedAt) >= teamBoardRecent {
+			continue
+		}
+		key := boardGroupKey(r)
+		g := groups[key]
+		if g == nil {
+			g = &boardGroup{best: r}
+			groups[key] = g
+			list = append(list, g)
+		} else if betterBoardRow(r, g.best) {
+			g.best = r
+		}
+		g.games++
+		if r.ID == current {
+			g.current = true
 		}
 	}
-	slices.SortFunc(list, func(a, b teamBoardRow) int {
+	slices.SortFunc(list, func(a, b *boardGroup) int {
 		switch {
-		case a.Distance != b.Distance:
-			if a.Distance > b.Distance {
-				return -1
-			}
-			return 1
-		case a.UpdatedAt.Before(b.UpdatedAt):
+		case betterBoardRow(a.best, b.best):
 			return -1
-		case b.UpdatedAt.Before(a.UpdatedAt):
+		case betterBoardRow(b.best, a.best):
 			return 1
 		}
 		return 0
 	})
 	out := []teamBoardEntry{}
-	for i, r := range list {
-		if i >= limit && r.ID != current {
+	for i, g := range list {
+		if i >= limit && !g.current {
 			continue
 		}
+		r := g.best
 		out = append(out, teamBoardEntry{
 			Place: i + 1, TeamName: r.TeamName, Distance: r.Distance, Members: r.MembersCount,
-			RoundsWon: r.RoundsWon, Round: r.Round, Finished: r.Status == phaseFinished, Current: r.ID == current,
+			RoundsWon: r.RoundsWon, Round: r.Round, Finished: r.Status == phaseFinished,
+			Current: g.current, Games: g.games,
 		})
 	}
 	return out, nil
+}
+
+// boardGroupKey склеивает партии одной команды: то же название и тот же создатель.
+// Без создателя партия остаётся отдельной строкой.
+func boardGroupKey(r teamBoardRow) string {
+	if r.CreatedBy == "" {
+		return "id:" + r.ID
+	}
+	return teamKey(r.TeamName) + "\x00" + r.CreatedBy
+}
+
+func betterBoardRow(a, b teamBoardRow) bool {
+	switch {
+	case a.Distance != b.Distance:
+		return a.Distance > b.Distance
+	case a.RoundsWon != b.RoundsWon:
+		return a.RoundsWon > b.RoundsWon
+	case !a.UpdatedAt.Equal(b.UpdatedAt):
+		return a.UpdatedAt.Before(b.UpdatedAt)
+	}
+	return a.ID < b.ID
 }
 
 func (g *teamGame) status() string {
@@ -573,7 +633,7 @@ func (g *teamGame) status() string {
 
 func (g *teamGame) boardRow() teamBoardRow {
 	return teamBoardRow{
-		ID: g.ID, TeamName: g.TeamName, Distance: g.Distance, MembersCount: len(g.active()),
+		ID: g.ID, TeamName: g.TeamName, CreatedBy: g.CreatedBy, Distance: g.Distance, MembersCount: len(g.active()),
 		RoundsWon: g.roundsWon(), Round: g.Round, Status: g.status(), UpdatedAt: g.UpdatedAt,
 	}
 }

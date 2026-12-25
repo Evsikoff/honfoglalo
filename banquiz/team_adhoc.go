@@ -35,7 +35,14 @@ func reserveAdHocPair(easy, numbers []*catalogQuestion) error {
 	return invalid("Для Ad-hoc не нашлось пары. Нужен числовой вопрос другой специальности или общий, а к общему вопросу — число из другой темы. Измените состав команды")
 }
 
-const adHocDuration = 10 * time.Second
+const defaultNumberSeconds = 10
+
+func (g *teamGame) numberDuration() time.Duration {
+	if g.NumberSeconds <= 0 {
+		return defaultNumberSeconds * time.Second // старый снимок с уже начатым отсчётом
+	}
+	return time.Duration(g.NumberSeconds) * time.Second
+}
 
 func (g *teamGame) adHocRound() bool { return g.AdHoc && g.Round == 1 }
 
@@ -59,21 +66,33 @@ func (g *teamGame) checkAdHocAction(m *teamMember, a teamAction, now time.Time) 
 			return conflict("Сейчас нельзя менять состав команды")
 		}
 	case "estimate":
-		r := g.round()
-		if r.Deadline == nil || !now.Before(*r.Deadline) {
-			return conflict("Время ответа истекло")
-		}
-		if _, ok := r.Estimates[m.ID]; ok {
-			return conflict("Ответ уже принят")
-		}
+		return g.checkTimedEstimate(m, now)
 	}
 	return nil
 }
 
 // Дедлайн хранится в снимке партии. Даже если все закрыли вкладки,
 // расчёт произойдёт один раз, с нулями за пропущенные ответы.
+func (g *teamGame) timedCalibration() bool {
+	return g.Phase == phaseCalibration && g.round().Deadline != nil
+}
+
+func (g *teamGame) checkTimedEstimate(m *teamMember, now time.Time) error {
+	if !g.timedCalibration() {
+		return nil
+	}
+	r := g.round()
+	if !now.Before(*r.Deadline) {
+		return conflict("Время ответа истекло")
+	}
+	if _, ok := r.Estimates[m.ID]; ok {
+		return conflict("Ответ уже принят")
+	}
+	return nil
+}
+
 func (g *teamGame) expireAdHoc(now time.Time) {
-	if !g.adHocRound() || g.Phase != phaseCalibration {
+	if g.Phase != phaseCalibration {
 		return
 	}
 	r := g.round()
@@ -96,7 +115,7 @@ func (g *teamGame) expireAdHoc(now time.Time) {
 
 // Вызывается под h.mu при запуске этапа и при восстановлении из базы.
 func (h *teamHub) armAdHoc(g *teamGame) {
-	if !g.adHocRound() || g.Phase != phaseCalibration || g.round().Deadline == nil {
+	if g.Phase != phaseCalibration || g.round().Deadline == nil {
 		return
 	}
 	now := h.now()

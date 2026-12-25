@@ -1,0 +1,51 @@
+.voice {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 4px max(6px, env(safe-area-inset-bottom));
+  font: 14px/1.35 Tahoma, Arial, sans-serif;
+}
+.voice-status {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 7px 10px;
+}
+.voice-status::before {
+  content: '';
+  display: inline-block;
+  margin-right: 8px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #777;
+  box-shadow: inset 1px 1px 2px #3338;
+}
+.voice.connected .voice-status::before { background: #00ad46; }
+.voice button { cursor: pointer; min-height: 36px; white-space: nowrap; }
+.voice button:disabled { cursor: default; }
+.adhoc .voice-status { box-shadow: var(--groove); }
+.adhoc .voice button[aria-pressed=true] { box-shadow: var(--sunken); background: #e5e5e5; color: #004d32; }
+.ah-seat.speaking { outline: 3px solid #008846; outline-offset: -3px; background: #e2ffed; }
+.tgame > .voice {
+  position: sticky;
+  bottom: 6px;
+  z-index: 5;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 2px 12px #11224020;
+  padding-inline: 8px;
+}
+.tgame .voice button { border: 1px solid var(--line-strong); border-radius: 6px; background: var(--bg); padding: 6px 12px; }
+.tgame .voice button[aria-pressed=true] { background: var(--ok-soft); color: var(--ok); border-color: var(--ok); }
+@media (max-width: 620px) {
+  .voice { flex-wrap: wrap; font-size: 13px; gap: 4px; }
+  .voice-status { flex: 1 1 100%; padding: 4px 8px; }
+  .voice button { flex: 1; padding-inline: 4px; min-height: 40px; }
+  .voice:has(button:not([hidden]):first-of-type) button:disabled { display: none; }
+}

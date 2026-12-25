@@ -25,6 +25,7 @@ func (a *app) teamRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/team/games/{id}", a.teamState)
 	mux.HandleFunc("POST /api/team/games/{id}/join", a.teamJoin)
 	mux.HandleFunc("POST /api/team/games/{id}/act", a.teamAct)
+	mux.HandleFunc("POST /api/team/games/{id}/voice", a.teamVoice)
 	mux.HandleFunc("GET /api/team/leaderboard", a.teamBoard)
 }
 
@@ -179,6 +180,13 @@ func (a *app) teamAct(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeTeamError(w, "team act", err)
 		return
+	}
+	if a.voice != nil {
+		if in.Type == "remove" {
+			go a.voice.disconnect(v.ID, in.Member)
+		} else if v.Phase == phaseFinished && in.Type == "next" {
+			go a.voice.disconnect(v.ID, 0)
+		}
 	}
 	writeJSON(w, http.StatusOK, v)
 }

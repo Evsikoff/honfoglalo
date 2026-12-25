@@ -98,6 +98,7 @@
 .win-counter input::selection { color: white; background: #000080; }
 .win-counter input::-webkit-inner-spin-button, .win-counter input::-webkit-outer-spin-button { appearance: none; margin: 0; }
 
+.win-roster-hint { margin-bottom: 6px; }
 .win-roster { background: white; box-shadow: var(--sunken); padding: 2px; }
 .win-columns, .win-role { display: grid; grid-template-columns: minmax(0, 1fr) 134px; align-items: center; }
 .win-columns span { background: var(--face); box-shadow: var(--raised); padding: 5px 10px; }

@@ -9,11 +9,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type teamSupabase struct{ s *supabase }
@@ -60,6 +62,24 @@ func (b teamSupabase) teamLogin(ctx context.Context, device string) (teamUser, e
 		}
 	}
 	return u, nil
+}
+
+// Для игры читаем только длительность, без прав редактора у игрока.
+func (b teamSupabase) teamNumberSeconds(ctx context.Context) (int64, error) {
+	var rows []struct {
+		Value string `json:"value"`
+	}
+	if err := b.teamGet(ctx, "config?select=value&key=eq.timer.number_sec", &rows); err != nil {
+		return 0, err
+	}
+	if len(rows) != 1 {
+		return 0, errors.New("настройка не найдена")
+	}
+	seconds, err := strconv.ParseInt(strings.TrimSpace(rows[0].Value), 10, 64)
+	if err != nil || seconds <= 0 || seconds > int64(math.MaxInt64/time.Second) {
+		return 0, errors.New("ожидается положительное целое число секунд")
+	}
+	return seconds, nil
 }
 
 func (b teamSupabase) teamCatalog(ctx context.Context) (*teamCatalog, error) {
@@ -271,7 +291,7 @@ func (b teamSupabase) teamLoad(ctx context.Context, id string) (json.RawMessage,
 
 func (b teamSupabase) teamBoard(ctx context.Context) ([]teamBoardRow, error) {
 	var rows []teamBoardRow
-	err := b.teamGet(ctx, "team_games?select=id,team_name,distance,members_count,rounds_won,round,status,updated_at"+
+	err := b.teamGet(ctx, "team_games?select=id,team_name,created_by,distance,members_count,rounds_won,round,status,updated_at"+
 		"&order=distance.desc&limit=200", &rows)
 	return rows, err
 }
