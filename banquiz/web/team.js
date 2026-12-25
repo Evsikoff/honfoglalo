@@ -7,7 +7,7 @@ import { h, fill, plural } from './dom.js';
 import { createTrack, ballRadius } from './snowball.js';
 import { showRules } from './rules.js';
 import { mountAdHoc } from './adhoc.js';
-import { mountWellsIntro } from './wells.js';
+import { mountWells, wellsTitle } from './wells.js';
 import { doorSounds } from './sounds.js';
 
 let upcomingIntro = null;
@@ -25,7 +25,7 @@ const ROUNDS = [
   null,
   { title: 'Позовите того, кто знает', reward: 'S', tldr: 'Один вопрос на всех — засчитается первый ответ любого из вас.' },
   { title: 'Договоритесь', reward: 'S + 1', tldr: 'Один вопрос — правильно должны ответить все. Кто как ответил, видно.' },
-  { title: 'Соберите вопрос по частям', reward: 'S + 2', tldr: 'У каждого кусочек вопроса — вычислите, у кого правильный вариант.' },
+  { title: wellsTitle, reward: 'S + 2', tldr: 'У каждого кусочек вопроса — вычислите, у кого правильный вариант.' },
   { title: 'Четыре из четырёх', reward: 'S × 2', tldr: 'Четыре вопроса — все отвечают на все, и без ошибок.' },
   { title: 'Вопросы отдельно, ответы отдельно', reward: 'S × 3', tldr: 'Вопросы у одних, варианты у других — сопоставьте.' },
   { title: 'Всё вперемешку', reward: 'S × 4', tldr: '16 вариантов вперемешку — выберите четыре правильных.' },
@@ -558,7 +558,7 @@ export function mountTeamGame(root, { api, id }) {
 
   function showRulesOnce() {
     const key = rulesKey();
-    if (v.me == null || rules || !key || rulesSeen(id, key)) return;
+    if (wells || v.me == null || rules || !key || rulesSeen(id, key)) return;
     openRules(key);
   }
 
@@ -628,35 +628,21 @@ export function mountTeamGame(root, { api, id }) {
       adhoc.render(v, busy, flash);
       return;
     }
-    if (wells) {
-      if (v.round === 3 && v.phase === 'task' && v.me != null) {
-        wells.render();
-        return;
+    if (v.round === 3 && v.phase === 'task' && v.me != null) {
+      if (!wells) {
+        adhoc?.destroy();
+        adhoc = null;
+        const intro = !rulesSeen(id, 'r3-intro');
+        markRulesSeen(id, 'r3-intro', 'intro');
+        wells = mountWells(root, v, { intro, icon, act, link: gameLink(id), topicTags, rules: () => openRules('r3') });
       }
-      wells.destroy();
-      wells = null;
-      fill(root, game);
-    } else if (v.round === 3 && v.phase === 'task' && v.me != null && !rulesSeen(id, 'r3-intro')) {
-      markRulesSeen(id, 'r3-intro');
-      adhoc?.destroy();
-      adhoc = null;
-      wells = mountWellsIntro(root, {
-        icon,
-        onDone() {
-          if (!alive) return;
-          wells?.destroy();
-          wells = null;
-          fill(root, game);
-          render();
-          loadBoard();
-          showRulesOnce();
-        },
-      });
+      wells.render(v, busy, flash);
       return;
     }
-    if (adhoc) {
-      adhoc.destroy();
-      adhoc = null;
+    if (adhoc || wells) {
+      adhoc?.destroy();
+      wells?.destroy();
+      adhoc = wells = null;
       fill(root, game);
     }
     renderLink();
@@ -797,6 +783,7 @@ export function mountTeamGame(root, { api, id }) {
   function renderTask() {
     if (!v) return;
     if (v.ad_hoc) return adhoc.render(v, busy, flash);
+    if (wells) return wells.render(v, busy, flash);
     // присутствие игроков здесь не показывается: из-за него задание не перерисовываем
     const members = v.members.map((m) => [m.id, m.name, m.done, m.role]);
     const key = JSON.stringify([v.phase, v.round, v.me, v.task, v.calibration, v.result, members, v.need_members,

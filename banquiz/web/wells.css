@@ -5,3 +5,82 @@
   text-wrap: balance;
   overflow-wrap: normal;
 }
+.ah-stage .wells-layout {
+  width: min(1340px, 100%);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(300px, 27vw, 386px);
+  align-items: start;
+  gap: clamp(16px, 2vw, 32px);
+}
+.wells-rule {
+  margin: 0 0 12px;
+  color: #000080;
+  font-weight: bold;
+  text-align: center;
+  text-wrap: balance;
+}
+.wells-caption {
+  margin: 0 0 12px;
+  text-align: center;
+  text-wrap: balance;
+}
+.wells-area .ah-paper { padding: clamp(18px, 2.8vw, 38px); }
+.wells-area .qtopics { justify-content: center; margin-bottom: 10px; }
+.wells-options { display: grid; gap: 10px; }
+.wells-options.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.wells-round .wells-options button {
+  min-height: 88px;
+  padding: 18px 20px;
+  font-weight: bold;
+  font-size: clamp(18px, 1.8vw, 24px);
+  text-wrap: balance;
+}
+.wells-task .ah-hint { justify-content: flex-start; padding: 14px 20px; margin-top: 14px; }
+.wells-notice { margin-top: 14px; font-size: .86em; }
+.wells-notice.important { background: #ffffd2; box-shadow: var(--sunken); padding: 8px; font-weight: bold; }
+.wells-team { position: sticky; top: 0; font-size: 16px; }
+.wells-team .ah-roster { margin: 0; }
+.wells-list { display: grid; gap: 7px; padding: 9px; max-height: 60dvh; overflow-y: auto; }
+.wells-list .ah-seat {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  text-align: left;
+  padding: 10px;
+  font-size: 15px;
+}
+.wells-list .ah-face { margin: 3px 0 0; width: 46px; height: 46px; font-size: 32px; }
+.wells-list .ah-face i { top: -9px; left: 10px; font-size: 21px; }
+.wells-info { display: grid; min-width: 0; gap: 2px; }
+.wells-role { color: #000080; }
+.wells-offline button { padding: 3px 6px; }
+.wells-tools { margin-top: 8px; text-align: left; font-size: 14px; display: flex; align-items: start; gap: 6px; }
+.wells-tools details { flex: 1; min-width: 0; }
+.wells-tools summary { cursor: pointer; color: #000080; padding: 6px 2px; }
+.wells-tools .ah-link { margin: 4px 0; flex-wrap: wrap; }
+.wells-tools .ah-link input { min-width: 0; width: 100%; height: 36px; }
+@media (prefers-reduced-motion: no-preference) {
+  .wells-list .ah-seat.speaking { animation: wells-speaking 1.1s ease-in-out infinite; }
+  @keyframes wells-speaking {
+    0%, 100% { outline-color: #007432; }
+    50% { outline-color: transparent; }
+  }
+}
+@media (max-width: 930px) {
+  .ah-stage .wells-layout { grid-template-columns: 100%; gap: 12px; }
+  .wells-team { position: static; }
+  .wells-list { grid-template-columns: repeat(auto-fit, minmax(min(245px, 100%), 1fr)); max-height: 38dvh; }
+}
+@media (max-width: 620px) {
+  .wells-round .ah-stage { padding: 10px 8px; }
+  .wells-rule { margin-bottom: 8px; font-size: 15px; }
+  .wells-caption { margin-bottom: 8px; font-size: 15px; }
+  .wells-area .ah-paper { padding: 15px 10px; }
+  .wells-task .ah-hint { padding: 10px; font-size: 14px; }
+  .wells-options.two { grid-template-columns: 100%; }
+  .wells-round .wells-options button { min-height: 56px; padding: 10px; font-size: 16px; }
+  .wells-notice { margin-top: 8px; }
+  .wells-list { grid-template-columns: repeat(2, minmax(0,1fr)); padding: 6px; gap: 5px; }
+  .wells-list .ah-seat { gap: 4px; padding: 7px; font-size: 14px; }
+  .wells-list .ah-face { display: none; }
+}
