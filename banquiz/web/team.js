@@ -7,6 +7,7 @@ import { h, fill, plural } from './dom.js';
 import { createTrack, ballRadius } from './snowball.js';
 import { showRules } from './rules.js';
 import { mountAdHoc } from './adhoc.js';
+import { mountWellsIntro } from './wells.js';
 import { doorSounds } from './sounds.js';
 
 let upcomingIntro = null;
@@ -476,7 +477,7 @@ export function mountTeamGame(root, { api, id }) {
   const trackCaption = h('div', { class: 'track-caption' });
   zones.track.append(track.el, trackCaption);
   const game = h('div', { class: 'tgame' }, zones.link, zones.round, zones.task, zones.track);
-  let adhoc;
+  let adhoc, wells;
   const intro = upcomingIntro?.id === id ? upcomingIntro : null;
   upcomingIntro = null;
   if (intro) showAdHoc(intro);
@@ -484,7 +485,7 @@ export function mountTeamGame(root, { api, id }) {
   fill(zones.task, loading('Подключаемся к игре…'));
   poll();
 
-  return { destroy() { alive = false; clearTimeout(flashTimer); rules?.close(); adhoc?.destroy(); doors.stop(); } };
+  return { destroy() { alive = false; clearTimeout(flashTimer); rules?.close(); adhoc?.destroy(); wells?.destroy(); doors.stop(); } };
 
   function showAdHoc(opening) {
     adhoc = mountAdHoc(root, { opening, act, restart, joinForm, parseNumber, icon, link: gameLink(id), fmt });
@@ -519,6 +520,7 @@ export function mountTeamGame(root, { api, id }) {
         if (e.status === 404 || e.status === 403 || e.status === 401) {
           doors.stop();
           adhoc?.destroy();
+          wells?.destroy();
           fill(root, errorPanel(e.status === 404 ? 'Игра не найдена' : 'Нет доступа', e.message));
           alive = false;
           return;
@@ -539,7 +541,7 @@ export function mountTeamGame(root, { api, id }) {
     if (flash && flash.startsWith('Связь')) flash = null;
     document.title = `${next.team_name} — iTeam Lead`;
     render();
-    if (v.ad_hoc) return;
+    if (v.ad_hoc || wells) return;
     if (phaseChanged) loadBoard();
     showRulesOnce();
   }
@@ -624,6 +626,32 @@ export function mountTeamGame(root, { api, id }) {
     if (v.ad_hoc) {
       if (!adhoc) showAdHoc();
       adhoc.render(v, busy, flash);
+      return;
+    }
+    if (wells) {
+      if (v.round === 3 && v.phase === 'task' && v.me != null) {
+        wells.render();
+        return;
+      }
+      wells.destroy();
+      wells = null;
+      fill(root, game);
+    } else if (v.round === 3 && v.phase === 'task' && v.me != null && !rulesSeen(id, 'r3-intro')) {
+      markRulesSeen(id, 'r3-intro');
+      adhoc?.destroy();
+      adhoc = null;
+      wells = mountWellsIntro(root, {
+        icon,
+        onDone() {
+          if (!alive) return;
+          wells?.destroy();
+          wells = null;
+          fill(root, game);
+          render();
+          loadBoard();
+          showRulesOnce();
+        },
+      });
       return;
     }
     if (adhoc) {

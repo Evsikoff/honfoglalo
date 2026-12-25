@@ -1,0 +1,7 @@
+.wells-round .ah-intro span {
+  width: 92%;
+  font-size: min(8.7vw, 21dvh, 132px);
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: normal;
+}
