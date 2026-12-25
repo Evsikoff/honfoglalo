@@ -238,6 +238,7 @@ type teamGame struct {
 	Phase         string        `json:"phase"`
 	Rounds        []*teamRound  `json:"rounds"`
 	Distance      float64       `json:"distance"`
+	RoundsWon     int           `json:"rounds_won,omitempty"` // колонка истории; в снимке партии обычно нет
 	Version       int64         `json:"version"`
 
 	changed  chan struct{} // закрывается при каждой перемене: так узнают ждущие запросы
@@ -383,6 +384,14 @@ func (g *teamGame) roundsWon() int {
 		}
 	}
 	return n
+}
+
+// В истории из базы раунды не загружаются: там смотрим колонку rounds_won.
+func (g *teamGame) hasFailedRound() bool {
+	if len(g.Rounds) > 0 {
+		return g.roundsWon() < teamRoundsTotal
+	}
+	return g.RoundsWon < teamRoundsTotal
 }
 
 // ---------------------------------------------------------------- создание

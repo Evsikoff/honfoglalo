@@ -872,6 +872,9 @@ func TestTeamHistory(t *testing.T) {
 		g.UpdatedAt = now.Add(time.Duration(i+1) * time.Hour)
 		if i < 2 {
 			g.Phase, g.FinishedAt = phaseFinished, &g.UpdatedAt
+			for _, r := range g.Rounds {
+				r.Outcome = &teamOutcome{Success: name == "Последняя"}
+			}
 		}
 		a.team.games[g.ID] = g
 	}
@@ -882,6 +885,14 @@ func TestTeamHistory(t *testing.T) {
 		if code != 200 || !ok || last["team_name"] != "Последняя" || last["player_name"] != "Лиза" ||
 			last["team_size"] != float64(4) || fmt.Sprint(last["specialty_ids"]) != "[1 2 2 3]" || len(cat["games"].([]any)) != 3 {
 			t.Fatalf("настройки участника: %d %v", code, cat)
+		}
+		failed := map[string]bool{}
+		for _, raw := range cat["games"].([]any) {
+			g := raw.(map[string]any)
+			failed[g["team_name"].(string)] = g["failed_round"] == true
+		}
+		if failed["Старая"] != true || failed["Последняя"] || failed["В процессе"] {
+			t.Fatalf("проваленный раунд в истории: %v", cat["games"])
 		}
 		for _, dev := range []string{"device-other", "device-removed"} {
 			_, cat := do(t, h, "GET", "/api/team/catalog", dev, "")
@@ -894,6 +905,23 @@ func TestTeamHistory(t *testing.T) {
 	a.team.flush(context.Background())
 	a.team = newTeamHub(be)
 	check()
+}
+
+func TestHistoryFailedRoundFromStore(t *testing.T) {
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	g := &teamGame{
+		ID: "g1", TeamName: "Альфа", Phase: phaseFinished, FinishedAt: &now,
+		Members: []*teamMember{{UserID: "u1", Name: "Лиза"}}, RoundsWon: 5,
+	}
+	row, ok := g.historyRow("u1")
+	if !ok || !row.FailedRound {
+		t.Fatalf("история из базы с провалом: %+v", row)
+	}
+	g.RoundsWon = 6
+	row, ok = g.historyRow("u1")
+	if !ok || row.FailedRound {
+		t.Fatalf("история из базы без провала: %+v", row)
+	}
 }
 
 func TestRound6WaitsForAllHolders(t *testing.T) {

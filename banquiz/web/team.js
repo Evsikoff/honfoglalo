@@ -106,6 +106,19 @@ function parseNumber(s) {
   return Number.isFinite(v) ? v : null;
 }
 
+function debriefDialog() {
+  const caption = h('b', { id: 'lobby-debrief-caption' }, 'Разбор полётов');
+  const close = h('button', { class: 'win-close', type: 'button', 'aria-label': 'Закрыть' }, '×');
+  const el = h('dialog', { class: 'win-frame win-dialog win-debrief-dialog', 'aria-labelledby': 'lobby-debrief-caption' },
+    h('header', { class: 'win-bar' }, caption, close),
+    h('div', { class: 'win-info' }, h('p', {}, 'Разбор полётов появится позже.')),
+    h('button', { class: 'win-ok', type: 'button' }, 'OK'));
+  const hide = () => el.close();
+  close.addEventListener('click', hide);
+  el.querySelector('.win-ok').addEventListener('click', hide);
+  return { el };
+}
+
 function loading(text) {
   return h('div', { class: 'loading' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), text);
 }
@@ -265,6 +278,7 @@ export function lobbySettings(cat, draft, fallbackName = '') {
 export function mountLobby(root, { api, balance, userId }) {
   let alive = true;
   const dialog = h('dialog', { class: 'win-frame win-dialog', 'aria-labelledby': 'win-caption' });
+  const debrief = debriefDialog();
   const body = h('div', { class: 'win-body' });
   const close = h('a', { class: 'win-button win-close', href: '#/', title: 'В меню', 'aria-label': 'В меню' }, '×');
   const help = h('button', { type: 'button', title: 'Справка', 'aria-label': 'Справка', onclick: showHelp }, '?');
@@ -273,7 +287,7 @@ export function mountLobby(root, { api, balance, userId }) {
     h('div', { class: 'win-banner' },
       h('img', { src: 'iTeam_Lead-clean.png', alt: 'iTeam Lead', width: 2170, height: 725 }),
       h('p', {}, 'Тренажёр для тимлидов IT-команд')),
-    body, dialog);
+    body, dialog, debrief.el);
   fill(root, lobby);
   const startup = new Audio('windows-98-startup.mp3');
   const banjo = new Audio('adhoc.mp3');
@@ -296,6 +310,7 @@ export function mountLobby(root, { api, balance, userId }) {
 
   function popup(title, content) {
     caption.textContent = title;
+    dialog.classList.toggle('win-games-dialog', title === 'Ваши игры');
     fill(dialog, dialogBar, content,
       h('button', { class: 'win-ok', onclick: () => dialog.close() }, 'OK'));
     dialog.showModal();
@@ -323,8 +338,14 @@ export function mountLobby(root, { api, balance, userId }) {
     for (const g of games) {
       const date = new Date(g.finished_at || g.updated_at).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
       const result = g.finished_at ? `Завершена · ${fmt(g.distance)} м` : `Раунд ${g.round} из 6`;
-      list.append(h('a', { class: 'win-game', href: `#/team/${g.id}` },
-        h('b', {}, g.team_name), h('span', {}, result), h('small', {}, date)));
+      const review = g.finished_at && g.failed_round
+        ? h('button', { class: 'win-debrief', type: 'button', onclick: () => debrief.el.showModal() },
+          h('img', { src: 'debrief-plane.png', alt: '', width: 20, height: 20 }), 'Разбор полётов')
+        : null;
+      list.append(h('div', { class: 'win-game-row' },
+        h('a', { class: 'win-game', href: `#/team/${g.id}` },
+          h('b', {}, g.team_name), h('span', {}, result), h('small', {}, date)),
+        review));
     }
     popup('Ваши игры', list);
   }
@@ -349,6 +370,7 @@ export function mountLobby(root, { api, balance, userId }) {
       gestures.abort();
       startup.pause();
       dialog.close();
+      debrief.el.close();
       stopLobby();
       stopDialog();
     },

@@ -294,6 +294,7 @@ type teamHistoryRow struct {
 	Distance     float64    `json:"distance"`
 	UpdatedAt    time.Time  `json:"updated_at"`
 	FinishedAt   *time.Time `json:"finished_at,omitempty"`
+	FailedRound  bool       `json:"failed_round,omitempty"`
 }
 
 func (g *teamGame) historyRow(userID string) (teamHistoryRow, bool) {
@@ -313,6 +314,7 @@ func (g *teamGame) historyRow(userID string) (teamHistoryRow, bool) {
 		ID: g.ID, TeamName: g.TeamName, TeamSize: g.TeamSize, PlayerName: m.Name,
 		SpecialtyIDs: g.Selection.SpecialtyIDs, Round: g.Round, Distance: g.Distance,
 		UpdatedAt: g.UpdatedAt, FinishedAt: finished,
+		FailedRound: finished != nil && g.hasFailedRound(),
 	}, true
 }
 

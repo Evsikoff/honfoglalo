@@ -199,7 +199,8 @@ select id from banquiz.users where device_id = '<ID устройства>';
 Лобби запоминает в браузере для каждого пользователя название команды, имя игрока и количество людей
 по специальностям, даже если игра ещё не запущена. Если сохранённых настроек нет, берётся последняя
 партия из «Ваших игр», в том числе незавершённая. Для старых партий без специальностей
-восстанавливаются название команды и имя игрока. «Ваши игры» открывает до 20 недавних партий игрока,
+восстанавливаются название команды и имя игрока. «Ваши игры» открывает до 20 недавних партий игрока.
+У завершённой партии, где не пройден хотя бы один раунд, рядом есть кнопка «Разбор полётов».
 «Рейтинг команд» показывает результаты команд. Партии с одинаковым названием
 и одним создателем считаются одной командой: в рейтинге остаётся лучший результат группы.
 
@@ -538,7 +539,7 @@ go run ./banquiz subtopics                     # разобрать все ос�
 | `POST /api/editor/questions/import` `{questions: [{no?, kind, text, difficulty_id, topic_ids, subtopic_ids?, ...}]}` | `editor_import_questions` | `{questions: [вопрос целиком, …]}` в том же порядке. Вопросы — как у карточки; `no` — номер в файле для текста ошибки. До 500 вопросов и 4 МБ |
 | `DELETE /api/editor/questions/{id}` | `editor_delete_question` | `{id}` |
 | `POST /api/editor/generate-wrong-answers` `{text, correct_answer}` | `editor_get_limits` (право и предел длины ответа), затем Gemini | `{answers: [неверный_1, неверный_2, неверный_3]}` |
-| `GET /api/team/catalog` | `user_auto_login`, вопросы, специальности и история участника | `{specialties, games, last_team, topics, questions: [{id, kind, hard, links, specialty_ids, asked?}], need, min_size, max_size, limits}` без текстов и ответов. `asked` отмечает заданные ранее вопросы |
+| `GET /api/team/catalog` | `user_auto_login`, вопросы, специальности и история участника | `{specialties, games, last_team, topics, questions: [{id, kind, hard, links, specialty_ids, asked?}], need, min_size, max_size, limits}` без текстов и ответов. `asked` отмечает заданные ранее вопросы. У завершённой партии `failed_round` стоит, если не пройден хотя бы один раунд |
 | `POST /api/team/games` `{team_name, team_size, player_name, specialty_ids}` | чтение `team_games` (вопросы из игр создателя как участника) | `{id}` новой партии. В `specialty_ids` по одному ID на участника, повторы разрешены |
 | `GET /api/team/games/{id}?v=N` | — | партия глазами игрока: раунд, фаза, команда, своя часть задания, итоги раундов. С `v` ждёт до 25 с изменения версии |
 | `POST /api/team/games/{id}/join` `{name}` | — | партия; повторный вход с того же устройства меняет имя |

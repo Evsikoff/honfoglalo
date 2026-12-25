@@ -221,7 +221,7 @@ func (b teamSupabase) teamHistory(ctx context.Context, userID string) ([]teamHis
 	// Фильтруем по участнику в JSONB, без загрузки вопросов и ответов.
 	member, _ := json.Marshal([]map[string]any{{"user_id": userID}})
 	removed, _ := json.Marshal([]map[string]any{{"user_id": userID, "removed": true}})
-	path := "team_games?select=id,team_name,team_size,round,distance,phase:status,updated_at,finished_at," +
+	path := "team_games?select=id,team_name,team_size,round,distance,rounds_won,phase:status,updated_at,finished_at," +
 		"members:state->members,selection:state->selection&state->members=cs." + url.QueryEscape(string(member)) +
 		"&state->members=not.cs." + url.QueryEscape(string(removed))
 	var games []teamGame
