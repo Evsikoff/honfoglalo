@@ -148,11 +148,27 @@ func TestAdHocFailure(t *testing.T) {
 	}
 	mustAct(t, g, lead, wrong, now, rng)
 	v := g.view(lead, now)
-	if g.FinishedAt == nil || v.Phase != phaseFinished || v.Result.Success || v.Restart == nil || len(v.Restart.SpecialtyIDs) != 4 || g.view(guest, now).Restart != nil {
-		t.Fatal("после ошибки только тимлид может запустить новую партию тем же составом")
+	if g.FinishedAt != nil || v.Phase != phaseGather || v.Result == nil || v.Result.Success ||
+		v.Result.Questions[0].Correct == "" || v.NumberSeconds != 0 || v.Restart != nil {
+		t.Fatal("после ошибки должен начаться сбор команды с показом правильного ответа")
 	}
-	if g.act(lead, teamAction{Type: "next"}, now, rng) == nil {
-		t.Fatal("можно продолжить проигранную партию")
+	start := teamAction{Type: "start_stage"}
+	if g.act(lead, start, now, rng) == nil || g.act(lead, teamAction{Type: "next"}, now, rng) == nil {
+		t.Fatal("нельзя пропускать сбор команды")
+	}
+	g.addMember("u3", "Коля", now)
+	g.addMember("u4", "Саша", now)
+	if g.act(guest, start, now, rng) == nil {
+		t.Fatal("только тимлид может начать второй раунд")
+	}
+	calibration := g.round().Calibration.ID
+	mustAct(t, g, lead, start, now, rng)
+	v = g.view(lead, now)
+	asked := map[int64]bool{}
+	g.markAsked(asked)
+	if v.Round != 2 || v.Phase != phaseTask || v.Distance != 0 || asked[calibration] ||
+		len(v.History) != 1 || v.History[0].Success || v.History[0].Pending || v.History[0].Gained != 0 {
+		t.Fatal("после сбора нужен второй раунд без пристрелки и метров за первый")
 	}
 }
 

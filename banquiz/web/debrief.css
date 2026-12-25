@@ -1,0 +1,232 @@
+/* Общий экран разбора из лобби и итогов. */
+.debrief[open] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: 940px;
+  max-width: 97vw;
+  max-height: 94dvh;
+  font: 14px/1.3 Tahoma, 'MS Sans Serif', Arial, sans-serif;
+}
+.debrief::backdrop { background: #00132f70; }
+.debrief .win-bar { cursor: default; }
+.debrief .win-bar b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.debrief .win-close { flex: none; }
+.debrief img { image-rendering: pixelated; object-fit: contain; }
+.db-body {
+  margin: 9px;
+  padding: 2px;
+  box-shadow: var(--sunken);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: #fff;
+}
+.db-status { display: grid; place-items: center; gap: 12px; padding: 48px 12px; text-align: center; }
+.db-footer { display: flex; gap: 10px; align-items: center; margin: 0 9px 6px; }
+.db-hint { flex: 1; padding: 7px 10px; box-shadow: var(--groove); font-size: 13px; }
+.db-hint:empty { box-shadow: none; }
+.db-footer button { min-width: 94px; min-height: 32px; }
+.db-map {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 31%) minmax(0, 48%);
+  justify-content: space-between;
+  align-items: stretch;
+  row-gap: 12px;
+  padding: 16px 20px 20px;
+  background: radial-gradient(#dbe2ef 0.8px, transparent 1px) 0 0 / 12px 12px #f7faff;
+}
+.db-map h2 { font-size: 17px; color: navy; }
+.db-rounds { display: flex; flex-direction: column; justify-content: space-evenly; gap: 12px; }
+.db-groups { display: grid; gap: 12px; }
+.db-people { --ink: #5540a0; --wash: #edeaff; }
+.db-comm { --ink: #006e75; --wash: #d9f5ef; }
+.db-exec { --ink: #9c4b03; --wash: #fff0cf; }
+.db-group {
+  border: 1px solid var(--ink);
+  background: white;
+  box-shadow: 2px 2px #c6cddd;
+}
+.db-group h3 {
+  margin: 0;
+  padding: 5px 10px;
+  font-size: 14px;
+  background: var(--wash);
+  color: var(--ink);
+  border-bottom: 1px solid var(--ink);
+}
+.debrief .db-node {
+  display: flex;
+  text-align: left;
+  justify-content: flex-start;
+  gap: 10px;
+  width: 100%;
+  color: #14142a;
+  overflow-wrap: anywhere;
+  box-shadow: none;
+  background: white;
+}
+.db-rounds .db-node {
+  border: 1px solid #163a81;
+  box-shadow: 2px 2px #becbe1;
+  padding: 9px;
+  font-weight: bold;
+  min-height: 54px;
+}
+.db-rounds b {
+  flex: none;
+  min-width: 42px;
+  padding: 6px 3px;
+  text-align: center;
+  background: navy;
+  color: white;
+  font: 18px/1 'IBM VGA', monospace;
+}
+.db-group .db-node { padding: 2px 10px; }
+.db-group .db-node + .db-node { border-top: 1px solid #dfe3ed; }
+.db-group b { flex: none; width: 26px; font-size: 13px; color: var(--ink); }
+.debrief .db-node:is(:hover, :focus-visible, .db-active):enabled { background: var(--wash, #dceaff); }
+.debrief .db-node.db-active { box-shadow: inset 0 0 0 2px var(--ink, navy); }
+.db-node.db-muted { opacity: .48; }
+.lobby .db-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; shape-rendering: auto; }
+.db-lines path { stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round; fill: none; opacity: .75; }
+.db-lines .db-lit { stroke-width: 2.8; opacity: 1; }
+.db-lines .db-muted { opacity: .09; }
+
+@media (max-width: 780px) {
+  .db-map { padding: 12px; grid-template-columns: minmax(0, 32%) minmax(0, 52%); }
+  .debrief .db-node { gap: 6px; }
+  .db-group .db-node { padding: 4px 6px; }
+}
+@media (max-width: 590px) {
+  .debrief[open] { max-height: 97dvh; font-size: 13px; }
+  .db-body { margin: 5px; }
+  .db-map { padding: 8px; grid-template-columns: minmax(0, 31%) minmax(0, 56%); gap: 8px 0; }
+  .db-map h2 { font-size: 14px; align-self: center; }
+  .db-rounds .db-node { flex-direction: column; padding: 7px 3px; align-items: center; text-align: center; }
+  .db-rounds b { padding: 3px; font-size: 16px; }
+  .db-group h3 { font-size: 13px; padding: 5px; }
+  .db-group .db-node { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 1px 6px; padding: 5px; }
+  .db-group .db-node svg { width: 24px; height: 24px; grid-row: span 2; }
+  .db-group b { font-size: 11px; }
+  .db-footer { margin: 0 5px 3px; gap: 6px; }
+  .db-hint { padding: 4px; font-size: 12px; }
+  .db-footer button { min-width: 76px; min-height: 36px; }
+}
+@media (max-width: 400px) {
+  .db-map { padding: 6px; }
+  .debrief .db-node { font-size: 12px; }
+  .db-group .db-node { column-gap: 4px; padding-inline: 3px; }
+}
+@media (max-width: 360px) {
+  .db-map h2 { font-size: 13px; overflow-wrap: anywhere; }
+  .db-map h2:first-of-type { margin-right: -20px; }
+  .db-group .db-node svg { grid-row: auto; }
+  .db-group .db-node span { grid-column: 1 / -1; }
+  .db-rounds .db-node { padding-inline: 1px; }
+}
+
+/* Темы с презентацией и окно просмотра. */
+.db-group .db-course svg:last-child { margin-left: auto; }
+.db-group .db-course span { font-weight: bold; }
+.course[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  width: min(1480px, 97vw);
+  max-width: 97vw;
+  max-height: 97dvh;
+  font: 15px/1.35 Tahoma, 'MS Sans Serif', Arial, sans-serif;
+}
+.course::backdrop { background: #00132f80; }
+.course-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(340px, 29vw, 430px);
+  grid-template-rows: minmax(0, 1fr);
+  margin: 8px;
+  gap: 8px;
+  height: min(76dvh, clamp(456px, 38vw, 590px));
+}
+.course-screen {
+  display: grid;
+  place-items: center;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  padding: 2px;
+  background: #10152a;
+  color: white;
+  box-shadow: var(--sunken);
+}
+.course-screen img { width: 100%; height: 100%; object-fit: contain; image-rendering: auto; }
+.course-script {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: white;
+  box-shadow: var(--sunken);
+  padding: 2px;
+}
+.course-script header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 14px;
+  background: #e6ecfa;
+  color: navy;
+  border-bottom: 1px solid #bdcbe5;
+}
+.course-script progress { flex: 1; min-width: 0; width: 0; height: 14px; accent-color: navy; }
+.course-text {
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding: 14px 16px;
+  font: clamp(16px, 1.18vw, 19px)/1.52 Arial, sans-serif;
+}
+.course-text p + p { margin-top: .8em; }
+.course-text strong { color: navy; }
+.course-audio {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px;
+  background: var(--face);
+  box-shadow: var(--raised);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.course-audio button { width: 38px; height: 34px; }
+.course-audio input { flex: 1; min-width: 0; accent-color: navy; cursor: pointer; }
+.course-notice { padding: 10px; text-align: center; background: #fff3c4; }
+.course-nav { display: flex; gap: 8px; margin: 0 8px 6px; justify-content: space-between; }
+.course-nav button { gap: 8px; padding: 7px 16px; min-height: 40px; font-weight: bold; }
+.course-nav .course-next { flex-direction: row-reverse; }
+.course-nav :is(.course-game, .course-next) { color: navy; }
+@media (max-width: 940px) and (min-height: 540px), (orientation: portrait) {
+  .course[open] { width: min(97vw, 960px); }
+  .course-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: min(52vw, 43dvh) minmax(0, 1fr);
+    height: min(81dvh, calc(52vw + 440px));
+  }
+}
+@media (max-width: 590px) {
+  .db-group .db-course { grid-template-columns: 24px minmax(0, 1fr) 18px; }
+  .db-group .db-course svg:last-child { grid-column: 3; grid-row: 1 / 3; width: 18px; height: 18px; }
+  .db-group .db-course span { grid-column: 2; }
+  .course-body { margin: 4px; gap: 4px; height: calc(97dvh - 90px); }
+  .course-nav { margin: 0 4px 4px; gap: 4px; }
+  .course-nav button { font-size: 13px; padding: 4px 6px; gap: 4px; }
+  .course-script header { padding: 6px 10px; }
+  .course-text { padding: 10px 12px; }
+}
+@media (max-width: 410px) {
+  .course .course-nav button { flex: 1; flex-direction: column; font-size: 12px; gap: 2px; padding: 4px 2px; }
+  .course-body { height: calc(97dvh - 104px); }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  .course-body { height: calc(97dvh - 90px); margin: 4px; gap: 4px; grid-template-columns: minmax(0, 1fr) 40%; }
+  .course-script header, .course-text { padding: 6px; font-size: 14px; }
+  .course-nav button { min-height: 32px; padding: 4px 7px; }
+  .course-audio { gap: 4px; padding: 4px; font-size: 12px; }
+}

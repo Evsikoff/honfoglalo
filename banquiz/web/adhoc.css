@@ -95,6 +95,8 @@
 
 /* Подключение команды */
 .ah-gather h1 { margin-bottom: 14px; }
+.ah-missed { margin-bottom: 18px; padding: 16px; }
+.ah-missed strong { display: block; margin-top: 8px; color: navy; }
 .ah-link { display: flex; gap: 6px; margin: 18px auto; width: min(730px,100%); }
 .adhoc .ah-link input { height: 46px; color: #000080; }
 .ah-link button, .adhoc .join-row button { flex: none; white-space: nowrap; }

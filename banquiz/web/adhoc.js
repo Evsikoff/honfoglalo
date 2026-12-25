@@ -22,7 +22,7 @@ export function mountAdHoc(root, { opening, act, restart, joinForm, parseNumber,
       v = state;
       busy = sending;
       me = v.members.find(m => m.id === v.me);
-      if (me?.captain && v.phase === 'gather') {
+      if (me?.captain && v.phase === 'gather' && !v.result) {
         win ??= celebration(v.id);
         // Только переход после ответа. Повторный опрос и перезагрузка не запускают звук.
         if (previousPhase === 'task') win.show();
@@ -118,7 +118,7 @@ export function mountAdHoc(root, { opening, act, restart, joinForm, parseNumber,
 
   function action(startAllowed = true) {
     const next = v.phase === 'result';
-    const label = me.captain ? (next ? 'Запустить следующий раунд' : 'Запустить этап')
+    const label = me.captain ? (next || v.result?.success === false ? 'Запустить следующий раунд' : 'Запустить этап')
       : me.ready ? '✓ Готов' : next ? 'Готов к следующему раунду' : 'Готов';
     const type = me.captain ? (next ? 'next' : 'start_stage') : 'ready';
     return h('button', { class: 'ah-action', disabled: busy || (me.captain ? !startAllowed : me.ready),
@@ -129,12 +129,17 @@ export function mountAdHoc(root, { opening, act, restart, joinForm, parseNumber,
     const count = v.members.filter(m => m.online).length;
     const total = Math.max(v.team_size, v.members.length);
     const seconds = v.number_seconds;
+    const missed = v.result?.questions[0];
     return h('div', { class: 'ah-gather' },
-      h('h1', {}, 'Теперь тренируем сбор «Ad-hoc»-встречи.'),
+      h('h1', {}, missed ? 'Неверный ответ. За первый раунд — 0 м' : 'Теперь тренируем сбор «Ad-hoc»-встречи.'),
+      missed && h('div', { class: 'ah-paper ah-missed' },
+        h('p', {}, missed.text), h('strong', {}, 'Правильный ответ — ', missed.correct),
+        missed.explanation && h('p', { class: 'ah-explain' }, missed.explanation)),
       me.captain && h('p', {}, 'Пригласи коллег в игру, отправив им секретную ссылку ↓'),
-      h('p', {}, 'После запуска этапа каждый отвечает числом.',
-        seconds && h('b', {}, ` На ответ — ${seconds} ${plural(seconds, 'секунда', 'секунды', 'секунд')}.`)),
-      me.captain && seconds == null && h('p', { class: 'ah-warning', role: 'status' },
+      missed ? h('p', {}, 'Когда все соберутся, тимлид сможет запустить второй раунд без пристрелки.')
+        : h('p', {}, 'После запуска этапа каждый отвечает числом.',
+          seconds && h('b', {}, ` На ответ — ${seconds} ${plural(seconds, 'секунда', 'секунды', 'секунд')}.`)),
+      me.captain && !missed && seconds == null && h('p', { class: 'ah-warning', role: 'status' },
         'Старая версия сервера не читает время ответа из базы. После игры перезапустите сервер через start-banquiz.bat.'),
       me.captain && invitation(link),
       h('div', { class: 'ah-roster' },

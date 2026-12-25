@@ -133,8 +133,6 @@
   image-rendering: pixelated;
 }
 .totals-round .totals-actions .totals-btn svg { flex: none; }
-.totals-dialog .win-bar { cursor: auto; }
-.totals-dialog .win-ok { display: flex; margin: 10px auto; width: 90px; }
 @media (max-width: 720px) {
   .totals-grid {
     grid-template-columns: 100%;

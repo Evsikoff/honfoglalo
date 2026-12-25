@@ -23,6 +23,7 @@ func (a *app) teamRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/team/catalog", a.teamCatalog)
 	mux.HandleFunc("POST /api/team/games", a.teamCreate)
 	mux.HandleFunc("GET /api/team/games/{id}", a.teamState)
+	mux.HandleFunc("GET /api/team/games/{id}/history", a.teamRoundHistory)
 	mux.HandleFunc("POST /api/team/games/{id}/join", a.teamJoin)
 	mux.HandleFunc("POST /api/team/games/{id}/act", a.teamAct)
 	mux.HandleFunc("POST /api/team/games/{id}/voice", a.teamVoice)
@@ -131,6 +132,28 @@ func (a *app) teamCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"id": id})
+}
+
+// Просмотр разбора из лобби не должен отмечать игрока как вошедшего в команду.
+func (a *app) teamRoundHistory(w http.ResponseWriter, r *http.Request) {
+	u, ok := a.teamPlayer(w, r)
+	if !ok {
+		return
+	}
+	g, err := a.team.game(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeTeamError(w, "team history", err)
+		return
+	}
+	a.team.mu.Lock()
+	if m := g.memberByUser(u.ID); m == nil || m.Removed {
+		a.team.mu.Unlock()
+		writeTeamError(w, "team history", errGameNotFound)
+		return
+	}
+	history := g.roundHistory(a.team.now())
+	a.team.mu.Unlock()
+	writeJSON(w, http.StatusOK, history)
 }
 
 func (a *app) teamState(w http.ResponseWriter, r *http.Request) {

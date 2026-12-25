@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"net/http"
 	"regexp"
@@ -19,11 +20,12 @@ type rpcCaller interface {
 }
 
 type app struct {
-	db     rpcCaller
-	static http.Handler
-	ai     answerGenerator
-	team   *teamHub // командная игра «iTeam Lead» (team_*.go)
-	voice  *voiceService
+	db      rpcCaller
+	static  http.Handler
+	courses fs.FS
+	ai      answerGenerator
+	team    *teamHub // командная игра «iTeam Lead» (team_*.go)
+	voice   *voiceService
 }
 
 // API:
@@ -46,6 +48,8 @@ type app struct {
 func (a *app) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/login", a.login)
+	mux.HandleFunc("GET /api/courses", a.courseList)
+	mux.HandleFunc("GET /api/courses/{dir}/{file}", a.courseMedia)
 	mux.HandleFunc("GET /api/editor", a.editorLoad)
 	mux.HandleFunc("GET /api/editor/game-plan", a.gamePlan)
 	mux.HandleFunc("POST /api/editor/topics", a.saveTopic)

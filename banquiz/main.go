@@ -66,7 +66,8 @@ func main() {
 	team := newTeamHub(teamSupabase{db})
 	go team.run(context.Background())
 
-	a := &app{db: db, static: http.FileServer(http.FS(web)), ai: ai, team: team, voice: voiceFromEnv()}
+	a := &app{db: db, static: http.FileServer(http.FS(web)), courses: os.DirFS("assets/courses"),
+		ai: ai, team: team, voice: voiceFromEnv()}
 	srv := &http.Server{
 		Addr:              *addr,
 		Handler:           a.routes(),

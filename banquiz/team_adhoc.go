@@ -46,6 +46,49 @@ func (g *teamGame) numberDuration() time.Duration {
 
 func (g *teamGame) adHocRound() bool { return g.AdHoc && g.Round == 1 }
 
+// Сбор и ответ оцениваются независимо. Опоздание не мешает продолжать игру.
+type teamGather struct {
+	Deadline time.Time `json:"deadline"`
+	OnTime   bool      `json:"on_time"`
+}
+
+const gatherWindow = 24 * time.Hour
+
+func (g *teamGame) restoreGather() {
+	// У старых незавершённых партий точное время ответа не сохранялось.
+	if g.Phase == phaseGather && g.Gather == nil {
+		g.Gather = &teamGather{Deadline: g.UpdatedAt.Add(gatherWindow), OnTime: len(g.active()) >= g.TeamSize}
+	}
+}
+
+func (g *teamGame) checkGather(now time.Time) {
+	if g.Gather == nil || g.Gather.OnTime || !now.Before(g.Gather.Deadline) || g.Phase != phaseGather {
+		return
+	}
+	if g.teamTogether(now) {
+		g.Gather.OnTime = true
+		g.dirty = true
+	}
+}
+
+func (g *teamGame) teamTogether(now time.Time) bool {
+	online := g.onlineCount(now)
+	return online >= g.TeamSize && online == len(g.active())
+}
+
+func (g *teamGame) roundHistory(now time.Time) []historyView {
+	history := make([]historyView, 0, g.Round)
+	for _, rr := range g.Rounds[:g.Round] {
+		if o := rr.Outcome; o != nil {
+			history = append(history, historyView{
+				Round: rr.No, Success: o.Success, Pending: o.Success && !o.Calibrated, Gained: o.Gained,
+				GatherFailed: rr.No == 1 && g.Gather != nil && !g.Gather.OnTime && !now.Before(g.Gather.Deadline),
+			})
+		}
+	}
+	return history
+}
+
 func (g *teamGame) onlineCount(now time.Time) int {
 	n := 0
 	for _, m := range g.Members {

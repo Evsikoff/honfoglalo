@@ -295,6 +295,7 @@ type teamHistoryRow struct {
 	UpdatedAt    time.Time  `json:"updated_at"`
 	FinishedAt   *time.Time `json:"finished_at,omitempty"`
 	FailedRound  bool       `json:"failed_round,omitempty"`
+	GatherUntil  *time.Time `json:"gather_until,omitempty"`
 }
 
 func (g *teamGame) historyRow(userID string) (teamHistoryRow, bool) {
@@ -310,11 +311,16 @@ func (g *teamGame) historyRow(userID string) (teamHistoryRow, bool) {
 			finished = &updated
 		}
 	}
+	var until *time.Time
+	if g.Gather != nil && !g.Gather.OnTime {
+		until = &g.Gather.Deadline
+	}
 	return teamHistoryRow{
 		ID: g.ID, TeamName: g.TeamName, TeamSize: g.TeamSize, PlayerName: m.Name,
 		SpecialtyIDs: g.Selection.SpecialtyIDs, Round: g.Round, Distance: g.Distance,
 		UpdatedAt: g.UpdatedAt, FinishedAt: finished,
-		FailedRound: finished != nil && g.hasFailedRound(),
+		FailedRound: g.hasFailedRound(),
+		GatherUntil: until,
 	}, true
 }
 
@@ -343,7 +349,11 @@ func (h *teamHub) history(ctx context.Context, userID string) ([]teamHistoryRow,
 	h.mu.Unlock()
 	rows := make([]teamHistoryRow, 0, len(byID))
 	var last *teamHistoryRow
+	now := h.now()
 	for _, row := range byID {
+		if row.GatherUntil != nil && !now.Before(*row.GatherUntil) {
+			row.FailedRound = true
+		}
 		rows = append(rows, row)
 		if row.FinishedAt != nil && (last == nil || row.FinishedAt.After(*last.FinishedAt)) {
 			last = &row
@@ -414,6 +424,7 @@ func (h *teamHub) seen(g *teamGame, m *teamMember, now time.Time) {
 		return
 	}
 	m.lastSeen = now
+	g.checkGather(now)
 	if !m.online {
 		m.online = true
 		if g.adHocRound() && g.Phase == phaseGather {
@@ -740,6 +751,10 @@ func (h *teamHub) evict() {
 		after = teamEvictNoStore
 	}
 	for id, g := range h.games {
+		// Без базы оставляем на разбор сутки после окончания срока сбора.
+		if off && g.Gather != nil && !g.Gather.OnTime && now.Before(g.Gather.Deadline.Add(teamEvictNoStore)) {
+			continue
+		}
 		if (!g.dirty || off) && now.Sub(g.lastSeen) > after {
 			delete(h.games, id)
 		}

@@ -147,19 +147,70 @@
 .win-status span:last-child { min-width: 116px; }
 
 .win-dialog { width: min(560px, 94vw); max-height: 85svh; box-shadow: var(--raised), 3px 4px #333; font: inherit; }
-.win-games-dialog { width: min(640px, 94vw); }
 .win-dialog::backdrop { background: #0003; }
 .win-info { max-height: 55svh; overflow-y: auto; padding: 10px; margin: 10px; box-shadow: var(--sunken); background: white; }
 .win-info p + p { margin-top: 12px; }
 .lobby .win-ok { display: flex; margin: 10px auto; width: 90px; }
-.win-game-row { display: flex; align-items: center; gap: 8px; }
-.win-game-row + .win-game-row { border-top: 1px solid #ddd; }
-.win-game { display: grid; flex: 1; min-width: 0; grid-template-columns: 1fr auto; padding: 8px; gap: 3px 8px; text-decoration: none; color: black; overflow-wrap: anywhere; }
-.win-game small { grid-column: 1 / -1; white-space: nowrap; }
-.win-game:is(:hover,:focus-visible) { color: white; background: navy; }
-.win-debrief { flex: none; gap: 6px; margin-right: 8px; padding: 4px 8px; white-space: nowrap; }
-.win-debrief img { width: 20px; height: 20px; object-fit: contain; image-rendering: pixelated; }
-.win-debrief-dialog .win-bar { cursor: auto; }
+
+.win-games-dialog[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: 680px;
+  max-width: 94vw;
+}
+.win-games-dialog::backdrop { background: #00132f66; }
+.win-games { list-style: none; padding: 2px; max-height: 65svh; overscroll-behavior: contain; }
+.win-game-row {
+  --action: 164px;
+  --inset: 14px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) calc(var(--action) + var(--inset));
+}
+.win-game-row + .win-game-row { border-top: 1px solid #d5dce6; }
+.win-game {
+  grid-area: 1 / 1 / 2 / -1;
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) 116px var(--action);
+  align-items: center;
+  gap: 12px;
+  padding: 13px var(--inset);
+  text-decoration: none;
+  color: #14142a;
+  overflow-wrap: anywhere;
+}
+.win-game-team, .win-game-result { display: grid; gap: 4px; }
+.win-game b { font-size: 15px; }
+.win-game time, .win-game small { font-size: 13px; color: #53586a; }
+.win-game-result b { color: navy; }
+.win-game-open { color: navy; text-align: center; }
+.win-game-open::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+  margin: 0 2px 1px 8px;
+}
+.win-game:is(:hover,:focus-visible) { background: #e7effe; }
+.win-game:is(:hover,:focus-visible) :is(.win-game-team b, .win-game-open) { color: navy; text-decoration: underline; }
+.lobby .win-debrief {
+  grid-area: 1 / 2;
+  align-self: center;
+  width: var(--action);
+  min-height: 38px;
+  gap: 7px;
+  padding: 5px;
+}
+.win-debrief img { object-fit: contain; image-rendering: pixelated; }
+.lobby .win-debrief:hover { background: #d3d3d3; }
+.win-games-footer { display: flex; align-items: center; gap: 10px; margin: 0 10px 8px; }
+.win-games-footer span { flex: 1; padding: 6px 10px; box-shadow: var(--groove); font-size: 13px; }
+.win-games-footer .win-ok { margin: 0; min-height: 32px; }
+.win-games-empty { display: grid; justify-items: center; gap: 8px; padding: 28px 16px; text-align: center; }
+.win-games-empty b { color: navy; font-size: 17px; }
+
 .win-info .board li { grid-template-columns: 24px minmax(0, 1fr) 80px; grid-template-areas: "place name dist" "place bar bar" "place meta meta"; }
 .win-info .board li, .win-info .board-bar { border-radius: 0; }
 .win-info .board-bar i { background: navy; }
@@ -172,10 +223,26 @@
   .win-shortcut svg { width: 48px; height: 44px; }
 }
 
+@media (max-width: 620px) {
+  .win-games { margin: 6px; }
+  .win-game-row { --action: 148px; --inset: 10px; }
+  .win-game { grid-template-columns: 32px minmax(0, 1fr) var(--action); gap: 10px; padding-block: 12px; }
+  .win-game-team { grid-column: 2 / -1; }
+  .win-game-result { grid-column: 1 / 3; gap: 2px; }
+  .win-game-result b { font-size: 14px; }
+  .lobby .win-debrief { align-self: end; margin-bottom: 12px; font-size: 13px; }
+  .win-games-footer { margin: 0 6px 4px; gap: 6px; }
+  .win-games-footer span { padding-inline: 6px; }
+}
+
+@media (max-width: 360px) {
+  .win-game-row { --action: 140px; --inset: 7px; }
+  .win-game { column-gap: 6px; }
+  .win-game-result b { font-size: 13px; }
+  .lobby .win-debrief { gap: 4px; }
+}
+
 @media (max-width: 540px) {
-  .win-game-row { flex-wrap: wrap; }
-  .win-game { flex-basis: 100%; }
-  .win-debrief { margin: 0 8px 8px auto; }
   .lobby-mode main { padding: 4px; }
   .win-workspace { padding: 8px 5px; }
   .win-banner { margin-top: 4px; padding: 4px; }

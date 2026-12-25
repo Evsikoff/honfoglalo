@@ -4,6 +4,7 @@
 // сервер держит, пока партия не изменится.
 
 import { h, fill, plural } from './dom.js';
+import { debriefDialog } from './debrief.js';
 import { createTrack, ballRadius } from './snowball.js';
 import { showRules } from './rules.js';
 import { mountMemory, memoryTitle } from './memory.js';
@@ -106,19 +107,6 @@ function parseNumber(s) {
   return Number.isFinite(v) ? v : null;
 }
 
-function debriefDialog() {
-  const caption = h('b', { id: 'lobby-debrief-caption' }, 'Разбор полётов');
-  const close = h('button', { class: 'win-close', type: 'button', 'aria-label': 'Закрыть' }, '×');
-  const el = h('dialog', { class: 'win-frame win-dialog win-debrief-dialog', 'aria-labelledby': 'lobby-debrief-caption' },
-    h('header', { class: 'win-bar' }, caption, close),
-    h('div', { class: 'win-info' }, h('p', {}, 'Разбор полётов появится позже.')),
-    h('button', { class: 'win-ok', type: 'button' }, 'OK'));
-  const hide = () => el.close();
-  close.addEventListener('click', hide);
-  el.querySelector('.win-ok').addEventListener('click', hide);
-  return { el };
-}
-
 function loading(text) {
   return h('div', { class: 'loading' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), text);
 }
@@ -182,14 +170,14 @@ function boardMeta(t) {
 
 // ------------------------------------------------------------------ лобби
 
-function icon(name, size = 20) {
+function icon(name, size = 20, file = 'lobby-icons.svg') {
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
   svg.setAttribute('width', size);
   svg.setAttribute('height', size);
   svg.setAttribute('aria-hidden', 'true');
   const use = document.createElementNS(ns, 'use');
-  use.setAttribute('href', `lobby-icons.svg#${name}`);
+  use.setAttribute('href', `${file}#${name}`);
   svg.append(use);
   return svg;
 }
@@ -278,7 +266,7 @@ export function lobbySettings(cat, draft, fallbackName = '') {
 export function mountLobby(root, { api, balance, userId }) {
   let alive = true;
   const dialog = h('dialog', { class: 'win-frame win-dialog', 'aria-labelledby': 'win-caption' });
-  const debrief = debriefDialog();
+  const debrief = debriefDialog(icon, api);
   const body = h('div', { class: 'win-body' });
   const close = h('a', { class: 'win-button win-close', href: '#/', title: 'В меню', 'aria-label': 'В меню' }, '×');
   const help = h('button', { type: 'button', title: 'Справка', 'aria-label': 'Справка', onclick: showHelp }, '?');
@@ -308,11 +296,13 @@ export function mountLobby(root, { api, balance, userId }) {
     h('button', { class: 'win-close', 'aria-label': 'Закрыть', onclick: () => dialog.close() }, '×'));
   const stopDialog = movableWindow(dialog, dialogBar);
 
-  function popup(title, content) {
+  function popup(title, content, gamesSummary = '') {
     caption.textContent = title;
-    dialog.classList.toggle('win-games-dialog', title === 'Ваши игры');
-    fill(dialog, dialogBar, content,
-      h('button', { class: 'win-ok', onclick: () => dialog.close() }, 'OK'));
+    dialog.classList.toggle('win-games-dialog', !!gamesSummary);
+    const ok = h('button', { class: 'win-ok', onclick: () => dialog.close() }, gamesSummary ? 'Закрыть' : 'OK');
+    fill(dialog, dialogBar, content, gamesSummary
+      ? h('footer', { class: 'win-games-footer' }, h('span', {}, gamesSummary), ok)
+      : ok);
     dialog.showModal();
   }
 
@@ -320,7 +310,7 @@ export function mountLobby(root, { api, balance, userId }) {
     popup('Как начать игру', h('div', { class: 'win-info' },
       h('p', {}, 'Введите название команды и своё имя.'),
       h('p', {}, 'Укажите количество людей каждой специальности, включая себя. Используйте кнопки − и + или введите числа с клавиатуры. Размер команды посчитается автоматически.'),
-      h('p', {}, 'В первом раунде узнайте ответ у коллеги и выберите вариант. После верного ответа соберите команду по секретной ссылке. Время на числовой вопрос будет указано перед запуском этапа.'),
+      h('p', {}, 'В первом раунде узнайте ответ у коллеги, выберите вариант и соберите команду по секретной ссылке. При верном ответе вас ждёт числовой вопрос на время. При ошибке команда получит 0 м и перейдёт ко второму раунду.'),
       h('p', {}, 'В раундах, где отвечают все, каждый участник сверх четырёх увеличивает пройденное расстояние на 10%.')));
   }
 
@@ -333,21 +323,35 @@ export function mountLobby(root, { api, balance, userId }) {
   }
 
   function showGames(games) {
-    const list = h('div', { class: 'win-info' });
-    if (!games.length) list.append('У вас пока нет игр.');
-    for (const g of games) {
-      const date = new Date(g.finished_at || g.updated_at).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
-      const result = g.finished_at ? `Завершена · ${fmt(g.distance)} м` : `Раунд ${g.round} из 6`;
-      const review = g.finished_at && g.failed_round
-        ? h('button', { class: 'win-debrief', type: 'button', onclick: () => debrief.el.showModal() },
-          h('img', { src: 'debrief-plane.png', alt: '', width: 20, height: 20 }), 'Разбор полётов')
-        : null;
-      list.append(h('div', { class: 'win-game-row' },
-        h('a', { class: 'win-game', href: `#/team/${g.id}` },
-          h('b', {}, g.team_name), h('span', {}, result), h('small', {}, date)),
-        review));
+    if (!games?.length) {
+      popup('Ваши игры', h('div', { class: 'win-info win-games-empty' }, icon('games', 64),
+        h('b', {}, 'У вас пока нет игр'), h('p', {}, 'Здесь появятся игры, в которых вы участвовали.')), '0 игр');
+      return;
     }
-    popup('Ваши игры', list);
+    const list = h('ul', { class: 'win-info win-games' });
+    const dates = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' });
+    for (const g of games) {
+      const date = g.finished_at || g.updated_at;
+      const when = dates.format(new Date(date));
+      const review = g.failed_round || (g.gather_until && Date.now() >= Date.parse(g.gather_until));
+      const symbol = !g.finished_at ? 'team' : review ? 'finish' : 'cup';
+      list.append(h('li', { class: 'win-game-row' },
+        h('a', { class: 'win-game', href: `#/team/${g.id}` },
+          icon(symbol, 32),
+          h('span', { class: 'win-game-team' },
+            h('b', {}, g.team_name), h('time', { datetime: date }, when)),
+          h('span', { class: 'win-game-result' },
+            h('b', {}, g.finished_at ? `${fmt(g.distance)} м` : `Раунд ${g.round} из 6`),
+            h('small', {}, g.finished_at ? 'Завершена' : 'В процессе')),
+          review ? null : h('span', { class: 'win-game-open' }, g.finished_at ? 'Итоги' : 'Продолжить')),
+        review ? h('button', {
+          class: 'win-debrief', type: 'button', 'aria-haspopup': 'dialog',
+          'aria-description': `${g.team_name}, ${when}`, onclick: () => debrief.show(g),
+        }, h('img', { src: 'debrief-plane.png', alt: '', width: 24, height: 24 }), 'Разбор полётов') : null));
+    }
+    const active = games.filter(g => !g.finished_at).length;
+    const count = `${games.length} ${plural(games.length, 'игра', 'игры', 'игр')}`;
+    popup('Ваши игры', list, active ? `${count} · ${active} в процессе` : count);
   }
 
   async function start() {
@@ -370,7 +374,7 @@ export function mountLobby(root, { api, balance, userId }) {
       gestures.abort();
       startup.pause();
       dialog.close();
-      debrief.el.close();
+      debrief.destroy();
       stopLobby();
       stopDialog();
     },
@@ -807,7 +811,7 @@ export function mountTeamGame(root, { api, id }) {
         calibration?.destroy();
         review?.destroy();
         adhoc = memory = wells = swarm = orch = chaos = calibration = review = null;
-        totals = mountTotals(root, { icon, fmt, voice });
+        totals = mountTotals(root, { icon, fmt, voice, api });
       }
       totals.render(v, board);
       return;

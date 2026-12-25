@@ -56,7 +56,7 @@ const (
 	phaseGather      = "gather"      // Ad-hoc: капитан собирает команду
 	phaseCalibration = "calibration" // раунд пройден, все отвечают на пристрелочный вопрос
 	phaseResult      = "result"      // итог раунда: насколько откатился ком, правильные ответы
-	phaseFinished    = "finished"    // финал или ошибка в Ad-hoc
+	phaseFinished    = "finished"    // финал (в старых партиях также ошибка в Ad-hoc)
 )
 
 var setLabels = []string{"А", "Б", "В", "Г"}
@@ -165,12 +165,12 @@ type teamRound struct {
 	SetPickBy   []int `json:"set_pick_by,omitempty"`
 
 	// Раунд 6: все варианты вперемешку видят Holders. Каждый выбирает сам.
-	Holders   []int           `json:"holders,omitempty"`
-	Pool      []poolOption    `json:"pool,omitempty"`
-	Picks     map[int][]int   `json:"picks,omitempty"`     // хранитель → номера в Pool
-	Submitted map[int]bool    `json:"submitted,omitempty"` // хранитель отправил четыре варианта
-	Selected  []int           `json:"selected,omitempty"`  // старые партии: общий выбор
-	SubmitBy  int             `json:"submit_by,omitempty"`
+	Holders   []int         `json:"holders,omitempty"`
+	Pool      []poolOption  `json:"pool,omitempty"`
+	Picks     map[int][]int `json:"picks,omitempty"`     // хранитель → номера в Pool
+	Submitted map[int]bool  `json:"submitted,omitempty"` // хранитель отправил четыре варианта
+	Selected  []int         `json:"selected,omitempty"`  // старые партии: общий выбор
+	SubmitBy  int           `json:"submit_by,omitempty"`
 
 	Estimates map[int]float64 `json:"estimates,omitempty"` // пристрелочный вопрос: участник → число
 
@@ -220,6 +220,7 @@ type teamSelection struct {
 }
 
 type teamGame struct {
+	Gather        *teamGather   `json:"gather,omitempty"`
 	NumberSeconds int64         `json:"number_seconds,omitempty"`
 	AdHoc         bool          `json:"ad_hoc,omitempty"` // старые партии доигрывают по прежним правилам
 	ID            string        `json:"id"`
@@ -238,7 +239,8 @@ type teamGame struct {
 	Phase         string        `json:"phase"`
 	Rounds        []*teamRound  `json:"rounds"`
 	Distance      float64       `json:"distance"`
-	RoundsWon     int           `json:"rounds_won,omitempty"` // колонка истории; в снимке партии обычно нет
+	RoundsWon     int           `json:"rounds_won,omitempty"`    // колонка истории; в снимке партии обычно нет
+	FirstSuccess  *bool         `json:"first_success,omitempty"` // результат первого вопроса в выборке истории
 	Version       int64         `json:"version"`
 
 	changed  chan struct{} // закрывается при каждой перемене: так узнают ждущие запросы
@@ -315,6 +317,7 @@ func (g *teamGame) restore(now time.Time) error {
 	}
 	g.changed = make(chan struct{})
 	g.lastSeen = now
+	g.restoreGather()
 	if g.Phase == phaseTask && g.Round == 3 {
 		g.assignParts(nil) // старая партия на четверых могла оставить вариант нерозданным
 	}
@@ -367,6 +370,7 @@ func (m *teamMember) isOnline(now time.Time) bool {
 
 // touch отмечает перемену: новая версия, сохранить, разбудить ждущих.
 func (g *teamGame) touch(now time.Time) {
+	g.checkGather(now)
 	g.Version++
 	g.UpdatedAt = now
 	g.dirty = true
@@ -386,12 +390,17 @@ func (g *teamGame) roundsWon() int {
 	return n
 }
 
-// В истории из базы раунды не загружаются: там смотрим колонку rounds_won.
+// В выборке истории из базы нет самих раундов. Ошибка в первом вопросе
+// открывает разбор сразу, даже если партия ещё продолжается.
 func (g *teamGame) hasFailedRound() bool {
+	won, first := g.RoundsWon, g.FirstSuccess
 	if len(g.Rounds) > 0 {
-		return g.roundsWon() < teamRoundsTotal
+		won = g.roundsWon()
+		if o := g.Rounds[0].Outcome; o != nil {
+			first = &o.Success
+		}
 	}
-	return g.RoundsWon < teamRoundsTotal
+	return first != nil && !*first || g.Phase == phaseFinished && won < teamRoundsTotal
 }
 
 // ---------------------------------------------------------------- создание
@@ -779,11 +788,17 @@ func (g *teamGame) act(m *teamMember, a teamAction, now time.Time, rng *rand.Ran
 		if !g.adHocRound() || g.Phase != phaseGather {
 			return conflict("Этап сейчас недоступен")
 		}
-		if online := g.onlineCount(now); online < g.TeamSize || online < len(g.active()) {
+		if !g.teamTogether(now) {
 			return conflict("Дождитесь подключения всей команды")
 		}
+		g.checkGather(now)
 		for _, player := range g.Members {
 			player.Ready = false
+		}
+		if !r.Outcome.Success {
+			// После ошибки команда всё равно собирается, но пристрелки и метров нет.
+			g.startRound(2, now, rng)
+			return nil
 		}
 		end := now.Add(g.numberDuration())
 		r.Deadline = &end
@@ -801,14 +816,8 @@ func (g *teamGame) act(m *teamMember, a teamAction, now time.Time, rng *rand.Ran
 			q := r.Questions[0]
 			if a.Option == q.Correct {
 				g.finishTask(true, m.Name+" ответил(а) правильно", now)
-				if g.adHocRound() {
-					g.Phase = phaseGather
-				}
 			} else {
 				g.finishTask(false, m.Name+" ответил(а) неверно", now)
-				if g.adHocRound() {
-					g.Phase, g.FinishedAt = phaseFinished, &now
-				}
 			}
 			return nil
 		}
@@ -958,6 +967,12 @@ func (g *teamGame) startCalibration(now time.Time) {
 
 func (g *teamGame) finishTask(success bool, reason string, now time.Time) {
 	g.round().Outcome = &teamOutcome{Success: success, Reason: reason}
+	if g.adHocRound() {
+		g.Phase = phaseGather
+		g.Gather = &teamGather{Deadline: now.Add(gatherWindow)}
+		g.checkGather(now)
+		return
+	}
 	if success && g.Round == 1 {
 		g.startCalibration(now)
 		return
@@ -1190,10 +1205,11 @@ type memberView struct {
 }
 
 type historyView struct {
-	Round   int     `json:"round"`
-	Success bool    `json:"success"`
-	Pending bool    `json:"pending,omitempty"` // раунд пройден, идёт пристрелка
-	Gained  float64 `json:"gained"`
+	GatherFailed bool    `json:"gather_failed,omitempty"`
+	Round        int     `json:"round"`
+	Success      bool    `json:"success"`
+	Pending      bool    `json:"pending,omitempty"` // раунд пройден, идёт пристрелка
+	Gained       float64 `json:"gained"`
 }
 
 type questionView struct {
@@ -1292,7 +1308,7 @@ func (g *teamGame) view(me *teamMember, now time.Time) teamView {
 		ID:    g.ID, Version: g.Version, TeamName: g.TeamName, TeamSize: g.TeamSize,
 		PoolSize: g.PoolSize, PoolTotal: g.PoolTotal, Round: g.Round, Phase: g.Phase,
 		Distance: g.Distance, Multiplier: snowMass(len(active)),
-		NeedMembers: max(0, g.TeamSize-len(active)), History: []historyView{},
+		NeedMembers: max(0, g.TeamSize-len(active)), History: g.roundHistory(now),
 	}
 	if me != nil && !me.Removed {
 		id := me.ID
@@ -1340,19 +1356,16 @@ func (g *teamGame) view(me *teamMember, now time.Time) teamView {
 		}
 		v.Members = append(v.Members, mv)
 	}
-	for _, rr := range g.Rounds[:g.Round] {
-		o := rr.Outcome
-		if o == nil {
-			continue
-		}
-		v.History = append(v.History, historyView{Round: rr.No, Success: o.Success, Pending: o.Success && !o.Calibrated, Gained: o.Gained})
-	}
 	if v.Me == nil {
 		return v // чужому — только общая картина: команда, раунд, ком
 	}
 	switch g.Phase {
 	case phaseGather:
-		v.NumberSeconds = int64(g.numberDuration() / time.Second)
+		if r.Outcome.Success {
+			v.NumberSeconds = int64(g.numberDuration() / time.Second)
+		} else {
+			v.Result = g.resultView(r)
+		}
 	case phaseTask:
 		if !v.AdHoc || me.UserID == g.CreatedBy {
 			v.Task = g.taskView(me)

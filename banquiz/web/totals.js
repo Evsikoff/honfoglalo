@@ -1,4 +1,5 @@
 import { h, fill, plural } from './dom.js';
+import { debriefDialog } from './debrief.js';
 import { roundWindow } from './round-window.js';
 import { memoryTitle } from './memory.js';
 import { wellsTitle } from './wells.js';
@@ -16,11 +17,11 @@ const titles = [
   chaosTitle,
 ];
 
-export function mountTotals(root, { icon, fmt, voice }) {
+export function mountTotals(root, { icon, fmt, voice, api }) {
   const shell = roundWindow(root, { title: 'Итоги', icon, onReady() {} });
   const { frame, stage, caption } = shell;
   frame.classList.add('totals-round');
-  const dialog = debriefDialog();
+  const dialog = debriefDialog(icon, api);
   frame.append(dialog.el);
   let state = null;
   let teams = [];
@@ -34,7 +35,7 @@ export function mountTotals(root, { icon, fmt, voice }) {
       draw();
     },
     destroy() {
-      dialog.el.close();
+      dialog.destroy();
       voice.stop();
       shell.destroy();
     },
@@ -65,29 +66,12 @@ export function mountTotals(root, { icon, fmt, voice }) {
           boardList(teams, fmt))),
       h('div', { class: 'totals-actions' },
         h('a', { class: 'win-start win-button totals-btn', href: '#/play' }, 'Новая игра'),
-        failedRound(state.history) ? h('button', {
-          class: 'win-button totals-btn totals-debrief', type: 'button', onclick: () => dialog.el.showModal(),
+        state.history?.some(x => x.success === false || x.gather_failed) ? h('button', {
+          class: 'win-button totals-btn totals-debrief', type: 'button', 'aria-haspopup': 'dialog', onclick: () => dialog.show(state),
         }, h('img', { class: 'totals-debrief-icon', src: 'debrief-plane.png', alt: '', width: 28, height: 28 }), 'Разбор полётов') : null,
         h('a', { class: 'win-button totals-btn', href: '#/play' }, icon('team', 22), 'Лобби'))));
     voice.stop();
   }
-}
-
-function failedRound(history) {
-  return [1, 2, 3, 4, 5, 6].some((no) => !(history || []).find((x) => x.round === no)?.success);
-}
-
-function debriefDialog() {
-  const caption = h('b', { id: 'totals-debrief-caption' }, 'Разбор полётов');
-  const close = h('button', { class: 'win-close', type: 'button', 'aria-label': 'Закрыть' }, '×');
-  const el = h('dialog', { class: 'win-frame win-dialog totals-dialog', 'aria-labelledby': 'totals-debrief-caption' },
-    h('header', { class: 'win-bar' }, caption, close),
-    h('div', { class: 'win-info' }, h('p', {}, 'Разбор полётов появится позже.')),
-    h('button', { class: 'win-ok', type: 'button' }, 'OK'));
-  const hide = () => el.close();
-  close.addEventListener('click', hide);
-  el.querySelector('.win-ok').addEventListener('click', hide);
-  return { el };
 }
 
 function boardList(teams, fmt) {
