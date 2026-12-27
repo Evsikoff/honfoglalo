@@ -3,11 +3,13 @@ import { roundWindow, invitation, portrait } from './round-window.js';
 import { celebration } from './bugle.js';
 import { calibrationResult, createNumberRound } from './calibration.js';
 import { mountReleaseRoll, releaseRollCourse, releaseRollState, shouldPlayReleaseRoll } from './release-roll.js';
+import { playSfx } from './sounds.js';
 
 const title = 'Раунд 1. Ad-hoc.';
 
 export function mountAdHoc(root, { opening, act, restart, joinForm, parseNumber, icon, link, fmt, voice }) {
   let v, me, busy, lastScreen, win, roll, rollAnim;
+  let targetSounded = false, teamFullAnnounced = false;
   const shell = roundWindow(root, { title, icon, opening, onReady() {
     if (v) draw();
     else fill(stage, h('p', {}, 'Подключаемся к игре…'));
@@ -50,10 +52,13 @@ export function mountAdHoc(root, { opening, act, restart, joinForm, parseNumber,
     frame.classList.toggle('ah-timed', timed);
     if (!timed && lastScreen === 'calibration') {
       // Сервер может прислать результат раньше последнего тика на экране.
-      number.leave((screen === 'result' || screen === 'roll') && v.result.scores.some(p => p.timed_out));
+      number.leave((screen === 'result' || screen === 'roll') && v.result.scores.some(p => p.timed_out),
+        screen === 'result' || screen === 'roll');
     }
     if (screen !== lastScreen) {
       stage.scrollTop = 0;
+      if (screen === 'gather' && v.result && v.result.success === false) playSfx('adhoc-miss.mp3');
+      if (screen !== 'gather') teamFullAnnounced = false;
       if (lastScreen === 'roll') {
         rollAnim?.destroy();
         rollAnim = null;
@@ -85,7 +90,7 @@ export function mountAdHoc(root, { opening, act, restart, joinForm, parseNumber,
         h('p', { class: 'ah-warning' }, 'Не пугайся! Так и задумано, что ты не знаешь ответа на этот вопрос!'),
         h('h1', {}, q.text)),
       h('div', { class: 'ah-options' }, q.options.map((text, option) =>
-        h('button', { disabled: busy, onclick: () => act({ type: 'answer', question: 0, option }) },
+        h('button', { disabled: busy, onclick: () => { playSfx('answer-pick.mp3'); act({ type: 'answer', question: 0, option }); } },
           h('b', {}, 'АБВГ'[option]), h('span', {}, text)))),
       h('div', { class: 'ah-hint' }, icon('team', 40), h('p', {},
         h('b', {}, 'Тренируем Ad-hoc взаимодействие с членом команды.'),
@@ -122,12 +127,15 @@ export function mountAdHoc(root, { opening, act, restart, joinForm, parseNumber,
       : me.ready ? '✓ Готов' : next ? 'Готов к следующему раунду' : 'Готов';
     const type = me.captain ? (next ? 'next' : 'start_stage') : 'ready';
     return h('button', { class: 'ah-action', disabled: busy || (me.captain ? !startAllowed : me.ready),
-      onclick: () => act({ type }) }, label);
+      onclick: () => { if (type === 'ready') playSfx('ready.mp3'); act({ type }); } }, label);
   }
 
   function gather() {
     const count = v.members.filter(m => m.online).length;
     const total = Math.max(v.team_size, v.members.length);
+    if (count === total) {
+      if (!teamFullAnnounced) { teamFullAnnounced = true; playSfx('team-full.mp3'); }
+    } else teamFullAnnounced = false;
     const seconds = v.number_seconds;
     const missed = v.result?.questions[0];
     return h('div', { class: 'ah-gather' },
@@ -172,6 +180,8 @@ export function mountAdHoc(root, { opening, act, restart, joinForm, parseNumber,
   }
 
   function result() {
-    return calibrationResult(v, fmt, action());
+    const sound = !targetSounded;
+    targetSounded = true;
+    return calibrationResult(v, fmt, action(), sound);
   }
 }

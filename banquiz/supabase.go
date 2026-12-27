@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -30,7 +31,20 @@ func newSupabase(url, key string) (*supabase, error) {
 	if !strings.HasSuffix(base, "/rest/v1") {
 		base += "/rest/v1"
 	}
-	return &supabase{base: base, key: key, schema: "banquiz", client: &http.Client{Timeout: 15 * time.Second}}, nil
+	return &supabase{
+		base:   base,
+		key:    key,
+		schema: "banquiz",
+		client: &http.Client{Timeout: 15 * time.Second, Transport: supabaseTransport()},
+	}, nil
+}
+
+// supabaseTransport открывает новое соединение на каждый запрос: на некоторых
+// локальных сетях длинное соединение к Cloudflare обрывается после ~20 КБ.
+func supabaseTransport() *http.Transport {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.DisableKeepAlives = true
+	return transport
 }
 
 // dbError — ошибка, которую вернула база: код SQLSTATE и текст (у наших функций он для людей).
@@ -52,13 +66,82 @@ func isJWT(key string) bool {
 	return strings.HasPrefix(key, "eyJ") && strings.Count(key, ".") == 2
 }
 
+// configValue читает значение настройки из таблицы banquiz.config.
+func (s *supabase) configValue(ctx context.Context, key string) (string, error) {
+	var rows []struct {
+		Value string `json:"value"`
+	}
+	path := "config?select=value&key=eq." + url.QueryEscape(key)
+	data, err := s.request(ctx, http.MethodGet, path, nil, "")
+	if err != nil {
+		return "", err
+	}
+	if err := json.Unmarshal(data, &rows); err != nil {
+		return "", fmt.Errorf("supabase config: неожиданный ответ: %.300s", data)
+	}
+	if len(rows) != 1 {
+		return "", errors.New("настройка не найдена")
+	}
+	return rows[0].Value, nil
+}
+
 // rpc вызывает функцию и возвращает её ответ как есть (JSON-массив строк результата).
 func (s *supabase) rpc(ctx context.Context, fn string, args any) (json.RawMessage, error) {
+	if fn == "editor_list_questions" {
+		return s.allEditorQuestions(ctx, args)
+	}
 	body, err := json.Marshal(args)
 	if err != nil {
 		return nil, err
 	}
 	return s.request(ctx, http.MethodPost, "rpc/"+fn, body, "")
+}
+
+// allEditorQuestions заменяет editor_list_questions: та отдаёт все вопросы одним
+// ответом, который в локальной сети может оборваться. Право проверяем через
+// editor_get_limits, а сами вопросы читаем по страницам, как editor_list_questions
+// (по убыванию id, включая неактивные).
+func (s *supabase) allEditorQuestions(ctx context.Context, args any) (json.RawMessage, error) {
+	raw, err := json.Marshal(args)
+	if err != nil {
+		return nil, err
+	}
+	var in struct {
+		DeviceID string `json:"device_id"`
+	}
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return nil, err
+	}
+	if _, err := s.rpc(ctx, "editor_get_limits", map[string]any{"device_id": in.DeviceID}); err != nil {
+		return nil, err
+	}
+	all := []json.RawMessage{}
+	path := fmt.Sprintf("editor_questions?select=*&order=id.desc&limit=%d", maxQuestionPage)
+	for {
+		data, err := s.request(ctx, http.MethodGet, path, nil, "")
+		if err != nil {
+			return nil, err
+		}
+		var rows []json.RawMessage
+		if err := json.Unmarshal(data, &rows); err != nil {
+			return nil, fmt.Errorf("supabase editor_questions: неожиданный ответ: %.300s", data)
+		}
+		if len(rows) == 0 {
+			break
+		}
+		all = append(all, rows...)
+		if len(rows) < maxQuestionPage {
+			break
+		}
+		var last struct {
+			ID int64 `json:"id"`
+		}
+		if err := json.Unmarshal(rows[len(rows)-1], &last); err != nil || last.ID <= 0 {
+			return nil, fmt.Errorf("supabase editor_questions: неожиданный id: %.300s", rows[len(rows)-1])
+		}
+		path = fmt.Sprintf("editor_questions?select=*&order=id.desc&id=lt.%d&limit=%d", last.ID, maxQuestionPage)
+	}
+	return json.Marshal(all)
 }
 
 // request отправляет запрос к REST API. path — «rpc/<функция>» или «<таблица>?<условия>»,
@@ -95,7 +178,8 @@ func (s *supabase) request(ctx context.Context, method, path string, body []byte
 			e.Status = resp.StatusCode
 			return nil, &e
 		}
-		return nil, fmt.Errorf("supabase %s: HTTP %d: %.300s", name, resp.StatusCode, data)
+		// Прокси может вернуть 502/503 без JSON. Сохраняем статус для повторов чтения.
+		return nil, &dbError{Status: resp.StatusCode, Code: "HTTP", Message: fmt.Sprintf("supabase %s: %.300s", name, data)}
 	}
 	return data, nil
 }

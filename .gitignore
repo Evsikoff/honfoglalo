@@ -20,3 +20,4 @@ feedback.jsonl
 /banquiz-subtopics.jsonl
 # Локальные ключи Supabase и Gemini
 /.env
+/.gemini-tts-key

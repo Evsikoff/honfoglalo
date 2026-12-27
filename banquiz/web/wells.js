@@ -1,5 +1,6 @@
 import { h, fill } from './dom.js';
 import { roundWindow, invitation, portrait } from './round-window.js';
+import { playSfx } from './sounds.js';
 
 export const wellsTitle = 'Информационные колодцы';
 const title = `Раунд 3. ${wellsTitle}.`;
@@ -10,7 +11,7 @@ export function mountWells(root, initial, { intro, voice, icon, act, link, topic
   const { frame, stage, caption, error } = shell;
   frame.classList.add('wells-round');
   const lead = initial.members.find(m => m.id === initial.me).captain;
-  let state, busy, armed = null, armTimer = null;
+  let state, busy, armed = null, armTimer = null, hadPart = null;
   const notice = h('p', { class: 'wells-notice', role: 'status' });
   const count = h('b');
   const list = h('div', { class: 'wells-list' });
@@ -51,18 +52,27 @@ export function mountWells(root, initial, { intro, voice, icon, act, link, topic
     if (busy || !state.task.correct_shown) return;
     if (armed !== index) {
       armed = index;
+      playSfx('confirm-arm.mp3');
       clearTimeout(armTimer);
-      armTimer = setTimeout(() => { armed = null; updatePlay(); }, 4000);
+      armTimer = setTimeout(() => {
+        armed = null;
+        playSfx('confirm-expired.mp3');
+        updatePlay();
+      }, 4000);
       updatePlay();
       return;
     }
     clearTimeout(armTimer);
     armed = null;
+    playSfx('wells-claim.mp3');
     act({ type: 'claim' });
   }
 
   function updatePlay() {
     const task = state.task;
+    const hasPart = !!task.part_kind;
+    if (hadPart === false && hasPart) playSfx('role-arrived.mp3');
+    hadPart = hasPart;
     const options = optionsOf(task);
     const body = task.part_kind === 'question'
       ? h('div', { class: 'ah-paper' }, topicTags(task.part_topics), h('h1', {}, task.part_text))

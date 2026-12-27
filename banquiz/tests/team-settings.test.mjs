@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { lobbySettings } from '../web/team.js';
+import { lobbySettings, teamRoute } from '../web/team.js';
+
+test('прямое приглашение отличается от возврата из «Ваших игр»', () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  assert.deepEqual(teamRoute('#/team/' + id), { id, invited: true });
+  assert.deepEqual(teamRoute('#/team/' + id + '?resume'), { id, invited: false });
+  assert.equal(teamRoute('#/team/bad'), null);
+  assert.equal(teamRoute('#/play'), null);
+});
 
 const ongoing = { id: 'secret', team_name: 'Сегодня', player_name: 'Ира', specialty_ids: [1, 1, 2, 2, 3, 4], round: 1 };
 const finished = { team_name: 'Вчера', player_name: 'Оля', specialty_ids: [1, 1, 3, 4], finished_at: '2026-12-19' };

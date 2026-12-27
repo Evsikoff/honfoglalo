@@ -1,5 +1,6 @@
 import { h, fill } from './dom.js';
 import { roundWindow, invitation, portrait } from './round-window.js';
+import { playSfx } from './sounds.js';
 
 export const memoryTitle = 'Трансактивная память команды';
 const title = `Раунд 2. ${memoryTitle}.`;
@@ -13,12 +14,16 @@ export function mountMemory(root, initial, { intro, voice, icon, act, link, topi
   const lead = initial.members.find(m => m.id === initial.me).captain;
   const question = initial.task.questions[0];
   let state, busy, draft = null;
+  let peerCount = null, lastNotified = false;
   const buttons = question.options.map((text, option) =>
     h('button', { type: 'button', onclick: () => choose(option) },
       h('b', {}, letters[option]), h('span', {}, text)));
   const notice = h('p', { class: 'memory-notice', role: 'status' });
   const submit = h('button', { class: 'ah-action', type: 'button', onclick: () => {
-    if (state.task.final && draft != null && !busy) act({ type: 'answer', question: 0, option: draft, confirm: true });
+    if (state.task.final && draft != null && !busy) {
+      playSfx('memory-send.mp3');
+      act({ type: 'answer', question: 0, option: draft, confirm: true });
+    }
   } });
   const count = h('b');
   const list = h('div', { class: 'memory-list' });
@@ -55,6 +60,7 @@ export function mountMemory(root, initial, { intro, voice, icon, act, link, topi
   function choose(option) {
     if (busy) return;
     // Параллельный ответ коллеги может сделать нас последними уже на сервере.
+    playSfx('memory-pick.mp3');
     draft = option;
     if (state.task.final) updateSelection();
     else act({ type: 'answer', question: 0, option });
@@ -95,11 +101,17 @@ export function mountMemory(root, initial, { intro, voice, icon, act, link, topi
     task.questions[0].votes.forEach((ids, i) => {
       for (const id of ids) votes.set(id, i);
     });
+    const teammates = [...votes.keys()].filter(id => id !== state.me).length;
+    if (peerCount != null && teammates !== peerCount) playSfx('peer-progress.mp3');
+    peerCount = teammates;
     count.textContent = `Ответили ${votes.size} из ${members.length}`;
     const scroll = list.scrollTop;
     fill(list, members.map(m => seat(m, votes.get(m.id))));
     list.scrollTop = scroll;
     const last = members.length - votes.size === 1 && members.find(m => !votes.has(m.id));
+    if (task.final) {
+      if (!lastNotified) { lastNotified = true; playSfx('memory-last.mp3'); }
+    } else lastNotified = false;
     notice.classList.toggle('important', !!(task.final || need_members));
     if (task.final) notice.textContent = 'Ты отвечаешь последним. Сверься с командой и подтверди свой выбор.';
     else if (need_members) notice.textContent = `Для завершения раунда нужно ещё ${need_members} чел. Пригласите их по секретной ссылке.`;

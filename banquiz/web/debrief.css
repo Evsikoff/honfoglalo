@@ -3,7 +3,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
-  width: 940px;
+  width: 1120px;
   max-width: 97vw;
   max-height: 94dvh;
   font: 14px/1.3 Tahoma, 'MS Sans Serif', Arial, sans-serif;
@@ -29,7 +29,7 @@
 .db-map {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 31%) minmax(0, 48%);
+  grid-template-columns: minmax(0, 34%) minmax(0, 41%);
   justify-content: space-between;
   align-items: stretch;
   row-gap: 12px;
@@ -37,8 +37,8 @@
   background: radial-gradient(#dbe2ef 0.8px, transparent 1px) 0 0 / 12px 12px #f7faff;
 }
 .db-map h2 { font-size: 17px; color: navy; }
-.db-rounds { display: flex; flex-direction: column; justify-content: space-evenly; gap: 12px; }
-.db-groups { display: grid; gap: 12px; }
+.db-rounds { display: flex; flex-direction: column; justify-content: space-evenly; gap: 8px; }
+.db-groups { display: grid; align-content: space-evenly; gap: 12px; }
 .db-people { --ink: #5540a0; --wash: #edeaff; }
 .db-comm { --ink: #006e75; --wash: #d9f5ef; }
 .db-exec { --ink: #9c4b03; --wash: #fff0cf; }
@@ -69,7 +69,7 @@
 .db-rounds .db-node {
   border: 1px solid #163a81;
   box-shadow: 2px 2px #becbe1;
-  padding: 9px;
+  padding: 7px 9px;
   font-weight: bold;
   min-height: 54px;
 }
@@ -82,35 +82,41 @@
   color: white;
   font: 18px/1 'IBM VGA', monospace;
 }
-.db-group .db-node { padding: 2px 10px; }
+.db-rounds small { display: block; margin-top: 2px; color: #404b63; font-size: 13px; font-weight: normal; }
+.db-refs { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 5px; }
+.db-refs span { padding: 1px 5px; color: var(--ink); background: var(--wash); font-size: 12px; }
+.db-group .db-node { padding: 5px 10px; }
 .db-group .db-node + .db-node { border-top: 1px solid #dfe3ed; }
 .db-group b { flex: none; width: 26px; font-size: 13px; color: var(--ink); }
 .debrief .db-node:is(:hover, :focus-visible, .db-active):enabled { background: var(--wash, #dceaff); }
 .debrief .db-node.db-active { box-shadow: inset 0 0 0 2px var(--ink, navy); }
 .db-node.db-muted { opacity: .48; }
 .lobby .db-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; shape-rendering: auto; }
-.db-lines path { stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round; fill: none; opacity: .75; }
+.db-lines path { stroke: var(--ink); stroke-width: 1.6; stroke-linecap: round; fill: none; opacity: .77; }
 .db-lines .db-lit { stroke-width: 2.8; opacity: 1; }
 .db-lines .db-muted { opacity: .09; }
 
-@media (max-width: 780px) {
-  .db-map { padding: 12px; grid-template-columns: minmax(0, 32%) minmax(0, 52%); }
+@media (max-width: 980px) {
+  .db-map { padding: 12px; grid-template-columns: minmax(0, 36%) minmax(0, 47%); }
   .debrief .db-node { gap: 6px; }
   .db-group .db-node { padding: 4px 6px; }
 }
 @media (max-width: 590px) {
   .debrief[open] { max-height: 97dvh; font-size: 13px; }
   .db-body { margin: 5px; }
-  .db-map { padding: 8px; grid-template-columns: minmax(0, 31%) minmax(0, 56%); gap: 8px 0; }
+  .db-map { padding: 8px; grid-template-columns: minmax(0, 37%) minmax(0, 51%); gap: 8px 0; }
   .db-map h2 { font-size: 14px; align-self: center; }
   .db-rounds .db-node { flex-direction: column; padding: 7px 3px; align-items: center; text-align: center; }
   .db-rounds b { padding: 3px; font-size: 16px; }
+  .db-rounds small { font-size: 12px; }
+  .db-refs { gap: 2px; justify-content: center; }
+  .db-refs span { font-size: 11px; padding: 1px 3px; }
   .db-group h3 { font-size: 13px; padding: 5px; }
   .db-group .db-node { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 1px 6px; padding: 5px; }
   .db-group .db-node svg { width: 24px; height: 24px; grid-row: span 2; }
   .db-group b { font-size: 11px; }
-  .db-footer { margin: 0 5px 3px; gap: 6px; }
-  .db-hint { padding: 4px; font-size: 12px; }
+  .db-footer { margin: 0 5px 3px; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .db-hint { padding: 4px; font-size: 12px; flex-basis: 100%; }
   .db-footer button { min-width: 76px; min-height: 36px; }
 }
 @media (max-width: 400px) {
@@ -120,10 +126,8 @@
 }
 @media (max-width: 360px) {
   .db-map h2 { font-size: 13px; overflow-wrap: anywhere; }
-  .db-map h2:first-of-type { margin-right: -20px; }
-  .db-group .db-node svg { grid-row: auto; }
-  .db-group .db-node span { grid-column: 1 / -1; }
-  .db-rounds .db-node { padding-inline: 1px; }
+  .db-map { grid-template-columns: minmax(0, 40%) minmax(0, 49%); }
+  .db-rounds .db-node { padding-inline: 1px; hyphens: auto; }
 }
 
 /* Темы с презентацией и окно просмотра. */
@@ -139,6 +143,24 @@
   font: 15px/1.35 Tahoma, 'MS Sans Serif', Arial, sans-serif;
 }
 .course::backdrop { background: #00132f80; }
+.course .win-bar .win-max { width: 22px; height: 22px; flex: none; }
+.course .win-bar .win-close { flex: none; }
+.course.maximized[open] {
+  inset: 0;
+  width: 100vw;
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0;
+}
+.course.maximized .course-body {
+  height: auto;
+  min-height: 0;
+}
+.course.maximized .course-frame {
+  height: 100%;
+  min-height: 0;
+}
 .course-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) clamp(340px, 29vw, 430px);
@@ -157,6 +179,24 @@
   box-shadow: var(--sunken);
 }
 .course-screen img { width: 100%; height: 100%; object-fit: contain; image-rendering: auto; }
+.course-screen .course-launch {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.course-screen .course-launch:is(:hover, :focus-visible) {
+  outline: 3px solid #1971df;
+  outline-offset: -3px;
+}
+.course-frame {
+  width: 100%;
+  height: calc(97dvh - 100px);
+  border: 0;
+  padding: 8px;
+  background: white;
+}
 .course-script {
   display: flex;
   flex-direction: column;
@@ -221,6 +261,8 @@
   .course-text { padding: 10px 12px; }
 }
 @media (max-width: 410px) {
+  .db-group .db-node svg, .db-group .db-course svg:last-child { grid-row: 1; }
+  .db-group .db-node span { grid-column: 1 / -1; hyphens: auto; }
   .course .course-nav button { flex: 1; flex-direction: column; font-size: 12px; gap: 2px; padding: 4px 2px; }
   .course-body { height: calc(97dvh - 104px); }
 }

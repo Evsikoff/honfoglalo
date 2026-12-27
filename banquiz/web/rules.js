@@ -7,6 +7,7 @@
 
 import { h, fill } from './dom.js';
 import { createBall } from './snowball.js';
+import { playSfx } from './sounds.js';
 
 const STEP_MS = 5000; // столько висит карточка, если её не листать
 
@@ -154,9 +155,10 @@ export function showRules({ deck: key, heading, reward = null, task = null, intr
   card.focus();
   return { close };
 
-  function go(i) {
+  function go(i, auto = false) {
     if (i < 0 || i >= cards.length || i === at) return;
     at = i;
+    if (!auto) playSfx('rules-page.mp3');
     render();
   }
 
@@ -167,7 +169,7 @@ export function showRules({ deck: key, heading, reward = null, task = null, intr
       const fill = h('i', { class: i < at || (i === at && reduced) ? 'done' : i === at ? 'run' : null });
       if (i === at && !reduced) {
         fill.style.animationDuration = `${STEP_MS}ms`;
-        fill.addEventListener('animationend', () => { if (i === at && !last) go(at + 1); });
+        fill.addEventListener('animationend', () => { if (i === at && !last) go(at + 1, true); });
       }
       bar.replaceChildren(fill);
     });

@@ -9,14 +9,21 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
+
+// maxQuestionPage — сколько вопросов читать одним ответом Supabase: полные строки
+// editor_questions могут занимать ~20 КБ, а длинный ответ в локальной сети обрывается.
+const maxQuestionPage = 40
 
 type teamSupabase struct{ s *supabase }
 
@@ -28,9 +35,60 @@ func (b teamSupabase) teamGet(ctx context.Context, path string, rows any) error 
 		return storeErr(err)
 	}
 	if err := json.Unmarshal(data, rows); err != nil {
-		return fmt.Errorf("неожиданный ответ базы: %.300s", data)
+		return fmt.Errorf("неожиданный ответ базы: %w", err)
 	}
 	return nil
+}
+
+// Оборванную страницу каталога или истории перечитываем один раз, не теряя
+// уже загруженные страницы. Операции записи этот путь не используют.
+func (b teamSupabase) lobbyGet(ctx context.Context, path string, rows any) error {
+	err := b.teamGet(ctx, path, rows)
+	if err == nil || ctx.Err() != nil || !temporaryLobbyError(err) {
+		return err
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(500 * time.Millisecond):
+		return b.teamGet(ctx, path, rows)
+	}
+}
+
+func temporaryLobbyError(err error) bool {
+	var db *dbError
+	if errors.As(err, &db) {
+		return db.Status == 408 || db.Status == 429 || db.Status >= 500
+	}
+	var network net.Error
+	var syntax *json.SyntaxError
+	return errors.As(err, &network) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, io.EOF) || errors.As(err, &syntax)
+}
+
+// Если одна страница так и не прочитана, весь набор непригоден.
+// Прерываем остальные запросы и возвращаем причину первого сбоя.
+func parallelLobbyReads(ctx context.Context, count int, read func(context.Context, int) error) error {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 4)
+	for i := 0; i < count; i++ {
+		sem <- struct{}{}
+		if ctx.Err() != nil {
+			break
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			if err := read(ctx, i); err != nil {
+				cancel(err)
+			}
+		}()
+	}
+	wg.Wait()
+	return context.Cause(ctx)
 }
 
 func storeErr(err error) error {
@@ -66,16 +124,11 @@ func (b teamSupabase) teamLogin(ctx context.Context, device string) (teamUser, e
 
 // Для игры читаем только длительность, без прав редактора у игрока.
 func (b teamSupabase) teamNumberSeconds(ctx context.Context) (int64, error) {
-	var rows []struct {
-		Value string `json:"value"`
-	}
-	if err := b.teamGet(ctx, "config?select=value&key=eq.timer.number_sec", &rows); err != nil {
+	value, err := b.s.configValue(ctx, "timer.number_sec")
+	if err != nil {
 		return 0, err
 	}
-	if len(rows) != 1 {
-		return 0, errors.New("настройка не найдена")
-	}
-	seconds, err := strconv.ParseInt(strings.TrimSpace(rows[0].Value), 10, 64)
+	seconds, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
 	if err != nil || seconds <= 0 || seconds > int64(math.MaxInt64/time.Second) {
 		return 0, errors.New("ожидается положительное целое число секунд")
 	}
@@ -89,7 +142,7 @@ func (b teamSupabase) teamCatalog(ctx context.Context) (*teamCatalog, error) {
 			SubtopicID int64 `json:"subtopic_id"`
 		} `json:"subtopic_specialties"`
 	}
-	if err := b.teamGet(ctx, "specialties?select=id,code,name,subtopic_specialties(subtopic_id)&order=id.asc", &roles); err != nil {
+	if err := b.lobbyGet(ctx, "specialties?select=id,code,name,subtopic_specialties(subtopic_id)&order=id.asc", &roles); err != nil {
 		return nil, err
 	}
 	c := &teamCatalog{}
@@ -104,14 +157,14 @@ func (b teamSupabase) teamCatalog(ctx context.Context) (*teamCatalog, error) {
 		ID        int `json:"id"`
 		SortOrder int `json:"sort_order"`
 	}
-	if err := b.teamGet(ctx, "difficulties?select=id,sort_order&order=sort_order.asc", &diffs); err != nil {
+	if err := b.lobbyGet(ctx, "difficulties?select=id,sort_order&order=sort_order.asc", &diffs); err != nil {
 		return nil, err
 	}
 	var topics []struct {
 		ID   int64  `json:"id"`
 		Name string `json:"name"`
 	}
-	if err := b.teamGet(ctx, "topics?select=id,name&order=id.asc", &topics); err != nil {
+	if err := b.lobbyGet(ctx, "topics?select=id,name&order=id.asc", &topics); err != nil {
 		return nil, err
 	}
 	var subs []struct {
@@ -119,7 +172,7 @@ func (b teamSupabase) teamCatalog(ctx context.Context) (*teamCatalog, error) {
 		TopicID int64  `json:"topic_id"`
 		Name    string `json:"name"`
 	}
-	if err := b.teamGet(ctx, "subtopics?select=id,topic_id,name&order=id.asc", &subs); err != nil {
+	if err := b.lobbyGet(ctx, "subtopics?select=id,topic_id,name&order=id.asc", &subs); err != nil {
 		return nil, err
 	}
 	type row struct {
@@ -136,21 +189,54 @@ func (b teamSupabase) teamCatalog(ctx context.Context) (*teamCatalog, error) {
 		TopicIDs     []int64      `json:"topic_ids"`
 		SubtopicIDs  []int64      `json:"subtopic_ids"`
 	}
-	// за один запрос Supabase отдаёт не больше 1000 строк: читаем по 500 до пустого ответа
-	var rows []row
+	// Сначала читаем только id (за раз Supabase отдаёт не больше 1000 строк), затем
+	// полные строки небольшими пачками: так каждый ответ укладывается в лимит соединения.
+	var ids []int64
 	for last := int64(0); ; {
-		var page []row
-		path := fmt.Sprintf("editor_questions?select=id,kind,text,difficulty_id,explanation,correct_answer,"+
-			"wrong_answer_1,wrong_answer_2,wrong_answer_3,answer,topic_ids,subtopic_ids"+
-			"&is_active=eq.true&id=gt.%d&order=id.asc&limit=500", last)
-		if err := b.teamGet(ctx, path, &page); err != nil {
+		var page []struct {
+			ID int64 `json:"id"`
+		}
+		path := fmt.Sprintf("editor_questions?select=id&is_active=eq.true&id=gt.%d&order=id.asc&limit=1000", last)
+		if err := b.lobbyGet(ctx, path, &page); err != nil {
 			return nil, err
 		}
 		if len(page) == 0 {
 			break
 		}
-		rows = append(rows, page...)
+		for _, r := range page {
+			ids = append(ids, r.ID)
+		}
 		last = page[len(page)-1].ID
+		if len(page) < 1000 {
+			break
+		}
+	}
+	// Полные строки читаем небольшими пачками и параллельно: каждая пачка — отдельное
+	// соединение, а суммарное время ожидания заметно меньше последовательного чтения.
+	cols := "id,kind,text,difficulty_id,explanation,correct_answer," +
+		"wrong_answer_1,wrong_answer_2,wrong_answer_3,answer,topic_ids,subtopic_ids"
+	chunks := make([][]int64, 0, (len(ids)+maxQuestionPage-1)/maxQuestionPage)
+	for start := 0; start < len(ids); start += maxQuestionPage {
+		end := min(start+maxQuestionPage, len(ids))
+		chunks = append(chunks, ids[start:end])
+	}
+	pages := make([][]row, len(chunks))
+	err := parallelLobbyReads(ctx, len(chunks), func(ctx context.Context, i int) error {
+		chunk := chunks[i]
+		parts := make([]string, len(chunk))
+		for j, id := range chunk {
+			parts[j] = strconv.FormatInt(id, 10)
+		}
+		path := fmt.Sprintf("editor_questions?select=%s&id=in.(%s)&is_active=eq.true&order=id.asc&limit=%d",
+			cols, strings.Join(parts, ","), len(chunk))
+		return b.lobbyGet(ctx, path, &pages[i])
+	})
+	if err != nil {
+		return nil, err
+	}
+	var rows []row
+	for i := range pages {
+		rows = append(rows, pages[i]...)
 	}
 
 	easiest := 0
@@ -226,13 +312,13 @@ func (b teamSupabase) teamHistory(ctx context.Context, userID string) ([]teamHis
 		"members:state->members,selection:state->selection&state->members=cs." + url.QueryEscape(string(member)) +
 		"&state->members=not.cs." + url.QueryEscape(string(removed))
 	var games []teamGame
-	if err := b.teamGet(ctx, path+"&order=updated_at.desc&limit=20", &games); err != nil {
+	if err := b.lobbyGet(ctx, path+"&order=updated_at.desc&limit=20", &games); err != nil {
 		return nil, err
 	}
 	// Даже если все недавние партии ещё идут, нужна последняя завершённая.
 	if len(games) == 20 {
 		var last []teamGame
-		if err := b.teamGet(ctx, path+"&status=eq.finished&order=finished_at.desc.nullslast&limit=1", &last); err != nil {
+		if err := b.lobbyGet(ctx, path+"&status=eq.finished&order=finished_at.desc.nullslast&limit=1", &last); err != nil {
 			return nil, err
 		}
 		games = append(games, last...)
@@ -251,22 +337,50 @@ func (b teamSupabase) teamAsked(ctx context.Context, userID string) (map[int64]b
 	// question_ids включает будущие раунды и пропущенные пристрелки.
 	// Читаем все партии участника, независимо от названия команды и лимита лобби.
 	member, _ := json.Marshal([]map[string]string{{"user_id": userID}})
-	base := "team_games?select=id,round,phase:state->>phase,rounds:state->rounds&state->members=cs." +
-		url.QueryEscape(string(member)) + "&order=id.asc&limit=50"
+	filter := "&state->members=cs." + url.QueryEscape(string(member))
+	base := "team_games?select=id" + filter + "&order=id.asc&limit=50"
 	asked := make(map[int64]bool)
+	var ids []string
 	for path := base; ; {
-		var games []teamGame
-		if err := b.teamGet(ctx, path, &games); err != nil {
+		var games []struct {
+			ID string `json:"id"`
+		}
+		if err := b.lobbyGet(ctx, path, &games); err != nil {
 			return nil, err
 		}
-		for i := range games {
-			games[i].markAsked(asked)
+		for _, g := range games {
+			ids = append(ids, g.ID)
 		}
 		if len(games) < 50 {
-			return asked, nil
+			break
 		}
 		path = base + "&id=gt." + url.QueryEscape(games[len(games)-1].ID)
 	}
+	// Каждая партия с раундами занимает ~10 КБ, поэтому читаем их по одной.
+	var mu sync.Mutex
+	err := parallelLobbyReads(ctx, len(ids), func(ctx context.Context, i int) error {
+		var rows []struct {
+			ID     string       `json:"id"`
+			Round  int          `json:"round"`
+			Phase  string       `json:"phase"`
+			Rounds []*teamRound `json:"rounds"`
+		}
+		path := "team_games?select=id,round,phase:state->>phase,rounds:state->rounds&id=eq." + url.QueryEscape(ids[i])
+		if err := b.lobbyGet(ctx, path, &rows); err != nil {
+			return err
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		for _, row := range rows {
+			g := teamGame{ID: row.ID, Round: row.Round, Phase: row.Phase, Rounds: row.Rounds}
+			g.markAsked(asked)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return asked, nil
 }
 
 func (b teamSupabase) teamSave(ctx context.Context, rec teamRecord) error {
@@ -291,9 +405,99 @@ func (b teamSupabase) teamLoad(ctx context.Context, id string) (json.RawMessage,
 	return rows[0].State, nil
 }
 
-func (b teamSupabase) teamBoard(ctx context.Context) ([]teamBoardRow, error) {
+func (b teamSupabase) teamBoard(ctx context.Context, allGames bool) ([]teamBoardRow, error) {
+	const pageSize = 50
+	base := "team_games?select=id,team_name,created_by,distance,members_count,rounds_won,round,status,updated_at&limit=" + strconv.Itoa(pageSize)
 	var rows []teamBoardRow
-	err := b.teamGet(ctx, "team_games?select=id,team_name,created_by,distance,members_count,rounds_won,round,status,updated_at"+
-		"&order=distance.desc&limit=200", &rows)
-	return rows, err
+	for allGames || len(rows) < 200 {
+		// В самой игре нужны только рекорды. Для суммы в лобби читаем все
+		// партии по неизменному ID, даже если во время чтения меняются метры.
+		path := base + "&order=id.asc"
+		if !allGames {
+			path = fmt.Sprintf("%s&order=distance.desc,id.asc&offset=%d", base, len(rows))
+		} else if len(rows) > 0 {
+			path += "&id=gt." + url.QueryEscape(rows[len(rows)-1].ID)
+		}
+		var page []teamBoardRow
+		if err := b.teamGet(ctx, path, &page); err != nil {
+			return nil, err
+		}
+		rows = append(rows, page...)
+		if len(page) < pageSize {
+			break
+		}
+	}
+	return rows, nil
+}
+
+type miniGameScore struct {
+	Name     string `json:"name"`
+	TeamName string `json:"team_name"`
+	Started  int    `json:"started"`
+	Won      int    `json:"won"`
+	Me       bool   `json:"me"`
+}
+
+// Берём по одной зачётной попытке за открытие курса, отдавая приоритет победе.
+// Вторая внутренняя связь оставляет только создателей партий. Первый участник
+// последней созданной партии — сам тимлид, даже если позже он играл как гость.
+func (b teamSupabase) miniGameBoard(ctx context.Context, viewer string) ([]miniGameScore, error) {
+	const query = "course_completions?select=user_id,course_code,attempts:course_game_attempts!inner(completed_at)," +
+		"lead:users!inner(games:team_games!inner(team_name,name:state->members->0->>name))" +
+		"&attempts.practice=eq.false&attempts.order=completed_at.desc.nullslast&attempts.limit=1" +
+		"&lead.games.order=created_at.desc,id.desc&lead.games.limit=1&order=id.asc"
+	const pageSize = 50
+	type progress struct {
+		score miniGameScore
+		games map[string]bool
+	}
+	byUser := make(map[string]*progress)
+	for offset := 0; ; offset += pageSize {
+		var page []struct {
+			UserID   string `json:"user_id"`
+			Code     string `json:"course_code"`
+			Attempts []struct {
+				CompletedAt *string `json:"completed_at"`
+			} `json:"attempts"`
+			Lead struct {
+				Games []struct {
+					Name     string `json:"name"`
+					TeamName string `json:"team_name"`
+				} `json:"games"`
+			} `json:"lead"`
+		}
+		if err := b.teamGet(ctx, fmt.Sprintf("%s&limit=%d&offset=%d", query, pageSize, offset), &page); err != nil {
+			return nil, err
+		}
+		for _, row := range page {
+			if len(row.Attempts) == 0 || len(row.Lead.Games) == 0 {
+				continue
+			}
+			p := byUser[row.UserID]
+			if p == nil {
+				g := row.Lead.Games[0]
+				p = &progress{
+					score: miniGameScore{Name: g.Name, TeamName: g.TeamName, Me: row.UserID == viewer},
+					games: make(map[string]bool),
+				}
+				byUser[row.UserID] = p
+			}
+			// Победа сохраняется и при повторном открытии курса из другого раздела.
+			p.games[row.Code] = p.games[row.Code] || row.Attempts[0].CompletedAt != nil
+		}
+		if len(page) < pageSize {
+			break
+		}
+	}
+	rows := make([]miniGameScore, 0, len(byUser))
+	for _, p := range byUser {
+		p.score.Started = len(p.games)
+		for _, won := range p.games {
+			if won {
+				p.score.Won++
+			}
+		}
+		rows = append(rows, p.score)
+	}
+	return rows, nil
 }

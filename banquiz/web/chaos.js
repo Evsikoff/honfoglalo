@@ -1,16 +1,18 @@
 import { h, fill } from './dom.js';
 import { roundWindow, invitation, portrait } from './round-window.js';
+import { playSfx } from './sounds.js';
 
 export const chaosTitle = 'Порядок из хаоса';
 const title = `Раунд 6. ${chaosTitle}.`;
 
 export function mountChaos(root, initial, { intro, voice, icon, act, link, topicTags, rules }) {
-  const opening = intro ? {} : null;
+  const opening = intro ? { audio: new Audio('chaos-intro.mp3') } : null;
   const shell = roundWindow(root, { title, icon, opening, onReady: showTask });
   const { frame, stage, caption, error } = shell;
   frame.classList.add('chaos-round');
   const lead = initial.members.find(m => m.id === initial.me).captain;
   let state, busy, armed = false, armTimer = null;
+  let hadTask = null, prevSelectedCount = null, peerSubmitted = null;
   const notice = h('p', { class: 'chaos-notice', role: 'status' });
   const count = h('b');
   const list = h('div', { class: 'chaos-list' });
@@ -54,6 +56,8 @@ export function mountChaos(root, initial, { intro, voice, icon, act, link, topic
     if (busy || state.task.role !== 'holder') return;
     const selected = selectedOf(state.task);
     if (!selected.includes(option) && selected.length >= 4) return;
+    if (selected.includes(option)) playSfx('chaos-remove.mp3');
+    else if (selected.length < 3) playSfx('chaos-add.mp3');
     act({ type: 'toggle', option });
   }
 
@@ -61,13 +65,19 @@ export function mountChaos(root, initial, { intro, voice, icon, act, link, topic
     if (busy || selectedOf(state.task).length !== 4) return;
     if (!armed) {
       armed = true;
+      playSfx('confirm-arm.mp3');
       clearTimeout(armTimer);
-      armTimer = setTimeout(() => { armed = false; updatePlay(); }, 4000);
+      armTimer = setTimeout(() => {
+        armed = false;
+        playSfx('confirm-expired.mp3');
+        updatePlay();
+      }, 4000);
       updatePlay();
       return;
     }
     clearTimeout(armTimer);
     armed = false;
+    playSfx('chaos-submit.mp3');
     act({ type: 'submit', confirm: true });
   }
 
@@ -84,6 +94,16 @@ export function mountChaos(root, initial, { intro, voice, icon, act, link, topic
     const pool = task.pool || [];
     const selected = selectedOf(task);
     const holder = task.role === 'holder';
+    const hasTask = questions.length > 0 || pool.length > 0;
+    if (hadTask === false && hasTask) playSfx('role-arrived.mp3');
+    hadTask = hasTask;
+    if (holder) {
+      if (prevSelectedCount != null && prevSelectedCount < 4 && selected.length === 4) playSfx('chaos-four.mp3');
+      prevSelectedCount = selected.length;
+    }
+    const othersSubmitted = (state.members || []).filter(m => m.done && m.id !== state.me).length;
+    if (peerSubmitted != null && othersSubmitted !== peerSubmitted) playSfx('peer-progress.mp3');
+    peerSubmitted = othersSubmitted;
     captionEl.textContent = captionOf(task);
     const body = [];
     if (questions.length) {

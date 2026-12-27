@@ -1,6 +1,7 @@
 import { h, fill, plural } from './dom.js';
 import { debriefDialog } from './debrief.js';
 import { roundWindow } from './round-window.js';
+import { playSfx } from './sounds.js';
 import { memoryTitle } from './memory.js';
 import { wellsTitle } from './wells.js';
 import { swarmTitle } from './swarm.js';
@@ -25,6 +26,7 @@ export function mountTotals(root, { icon, fmt, voice, api }) {
   frame.append(dialog.el);
   let state = null;
   let teams = [];
+  let finishSounded = false;
 
   return {
     render(next, board) {
@@ -43,6 +45,10 @@ export function mountTotals(root, { icon, fmt, voice, api }) {
 
   function draw() {
     caption.textContent = `iTeam Lead  —  ${state.team_name}  —  Итоги.`;
+    if (!finishSounded) {
+      finishSounded = true;
+      playSfx(state.distance > 0 ? 'finish-distance.mp3' : 'finish-zero.mp3');
+    }
     const won = (state.history || []).filter((x) => x.success).length;
     const guest = state.me == null;
     fill(stage, h('div', { class: 'totals-layout' },

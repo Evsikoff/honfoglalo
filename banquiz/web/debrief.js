@@ -1,14 +1,20 @@
 import { h, fill } from './dom.js';
 import { showCourse } from './course.js';
+import { playSfx } from './sounds.js';
+import { memoryTitle } from './memory.js';
+import { wellsTitle } from './wells.js';
+import { swarmTitle } from './swarm.js';
+import { orchTitle } from './orch.js';
+import { chaosTitle } from './chaos.js';
 
 const rounds = [
-  { id: 'R1.1', name: 'Ad-hoc вопрос', topics: [1, 2, 3] },
-  { id: 'R1.2', name: 'Ad-hoc хаддл', topics: [1, 7] },
-  { id: 'R2', name: 'Приоритет экспертизы', topics: [2, 3, 4, 5] },
-  { id: 'R3', name: 'Скрытый профиль', topics: [6, 7, 8, 11] },
-  { id: 'R4', name: 'Узкое горлышко', topics: [2, 4, 5, 9, 10] },
-  { id: 'R5', name: 'Оркестрация', topics: [5, 6, 8, 9, 10] },
-  { id: 'R6', name: 'Сигнал и шум', topics: [5, 6, 7, 11] },
+  { id: 'R1.1', name: 'Ad-hoc · Вопрос', failure: 'Неверный ответ на первый вопрос', topics: [1, 2, 3] },
+  { id: 'R1.2', name: 'Ad-hoc · Сбор команды', failure: 'Не собрались полным составом за 24 часа', topics: [1, 7] },
+  { id: 'R2', name: memoryTitle, failure: 'Хотя бы один участник ошибся', topics: [2, 3, 4, 5] },
+  { id: 'R3', name: wellsTitle, failure: 'У ответившего не было верного варианта', topics: [6, 7, 8, 11] },
+  { id: 'R4', name: swarmTitle, failure: 'Есть ошибка в ответах на четыре вопроса', topics: [2, 4, 5, 9, 10] },
+  { id: 'R5', name: orchTitle, failure: 'Ошибка хотя бы в одном наборе ответов', topics: [5, 6, 8, 9, 10] },
+  { id: 'R6', name: chaosTitle, failure: 'Ответы не совпали или есть ошибка', topics: [5, 6, 7, 11] },
 ];
 
 const clusters = [
@@ -31,6 +37,19 @@ const clusters = [
   ] },
 ];
 
+const topicsByCode = new Map(clusters.flatMap(group => group.topics.map(([id, name]) =>
+  [`T${id}`, { name, group: group.key }])));
+
+export function courseCatalog(courses) {
+  return Object.entries(courses)
+    .sort(([a], [b]) => Number(a.slice(1)) - Number(b.slice(1)))
+    .map(([code, slides]) => ({ code, name: topicsByCode.get(code)?.name ?? 'Курс', slides }));
+}
+
+export function fullDebriefGraph() {
+  return { sources: rounds, groups: clusters };
+}
+
 export function debriefGraph(history) {
   const failed = new Set(history.filter(x => x.success === false).map(x => x.round === 1 ? 'R1.1' : `R${x.round}`));
   if (history.some(x => x.round === 1 && x.gather_failed)) failed.add('R1.2');
@@ -45,13 +64,14 @@ export function debriefDialog(icon, api) {
   const title = h('b', { id: 'debrief-title' });
   const body = h('div', { class: 'db-body' });
   const hint = h('span', { class: 'db-hint' });
+  const toggle = h('button', { type: 'button', hidden: true });
   const close = () => el.close();
   const el = h('dialog', { class: 'win-frame win-dialog debrief', 'aria-labelledby': title.id },
     h('header', { class: 'win-bar' },
       h('img', { src: 'debrief-plane.png', alt: '', width: 22, height: 22 }), title,
       h('button', { type: 'button', class: 'win-close', 'aria-label': 'Закрыть', onclick: close }, '×')),
     body,
-    h('footer', { class: 'db-footer' }, hint,
+    h('footer', { class: 'db-footer' }, hint, toggle,
       h('button', { type: 'button', onclick: close }, 'Закрыть')));
 
   let observer, player;
@@ -59,6 +79,8 @@ export function debriefDialog(icon, api) {
     player?.close();
     player = null;
     observer?.disconnect();
+    toggle.hidden = true;
+    toggle.onclick = null;
     hint.textContent = '';
     fill(body);
   }
@@ -66,6 +88,7 @@ export function debriefDialog(icon, api) {
 
   async function show(game) {
     reset();
+    playSfx('debrief-open.mp3');
     title.textContent = `Разбор полётов — ${game.team_name}`;
     const status = h('p', { class: 'db-status', role: 'status' }, 'Загружаем результаты…');
     fill(body, status);
@@ -87,16 +110,24 @@ export function debriefDialog(icon, api) {
       status.textContent = history?.length ? 'Все сыгранные раунды пройдены.' : 'Нет данных о результатах раундов.';
       return;
     }
-    const map = renderGraph(graph, icon, courses || {}, (id, name, slides) => {
-      player = showCourse(el, icon, id, name, slides);
-    });
-    hint.textContent = !courses ? 'Не удалось загрузить список презентаций.' :
-      map.querySelector('.db-course') ? 'Выберите раунд, чтобы выделить связи. Темы со значком ▶ открывают презентацию.' :
-        'Выберите раунд или тему, чтобы выделить связи.';
-    fill(body, map);
-    body.scrollTop = 0;
-    observer = new ResizeObserver(() => drawEdges(map));
-    observer.observe(map);
+    function display(all) {
+      observer?.disconnect();
+      title.textContent = `Разбор полётов — ${all ? 'Все связи' : game.team_name}`;
+      toggle.textContent = all ? 'К ошибкам команды' : 'Все связи';
+      toggle.onclick = () => display(!all);
+      const map = renderGraph(all ? fullDebriefGraph() : graph, icon, courses || {}, (id, name, slides) => {
+        player = showCourse(el, icon, id, name, slides);
+      });
+      hint.textContent = !courses ? 'Не удалось загрузить список презентаций.' :
+        map.querySelector('.db-course') ? 'Выберите раунд или этап, чтобы выделить связи. Нажмите на тему с ▶, чтобы открыть курс.' :
+          'Выберите раунд, этап или тему, чтобы выделить связи.';
+      fill(body, map);
+      body.scrollTop = 0;
+      observer = new ResizeObserver(() => drawEdges(map));
+      observer.observe(map);
+    }
+    toggle.hidden = graph.sources.length === rounds.length;
+    display(false);
   }
   return { el, show, destroy() { reset(); el.close(); } };
 }
@@ -127,6 +158,7 @@ function renderGraph({ sources, groups }, icon, courses, openCourse) {
       onclick: () => {
         if (slides) return openCourse(id, name, slides);
         selected = selected === id ? null : id;
+        if (selected) playSfx('debrief-link.mp3');
         highlight(selected);
       },
       onpointerenter: e => { if (!selected && e.pointerType === 'mouse') highlight(id); },
@@ -141,6 +173,12 @@ function renderGraph({ sources, groups }, icon, courses, openCourse) {
   const lines = document.createElementNS(svgNS, 'svg');
   lines.setAttribute('aria-hidden', 'true');
   lines.classList.add('db-lines');
+  function source({ id, name, failure, topics }) {
+    const links = topics.map(t => `T${t}`);
+    const refs = links.map(code => h('span', { class: `db-${topicsByCode.get(code).group}` }, code));
+    return node(id, links, [name, h('small', {}, failure),
+      h('span', { class: 'db-refs', 'aria-hidden': 'true' }, refs)]);
+  }
   function topic(id, name, group) {
     const links = sources.filter(r => r.topics.includes(id)).map(r => r.id);
     const target = `T${id}`;
@@ -156,9 +194,8 @@ function renderGraph({ sources, groups }, icon, courses, openCourse) {
 
   return h('div', { class: 'db-map' },
     lines,
-    h('h2', {}, 'Проваленные раунды'), h('h2', {}, 'Темы для обучения'),
-    h('div', { class: 'db-rounds' }, sources.map(r =>
-      node(r.id, r.topics.map(t => `T${t}`), r.name))),
+    h('h2', {}, 'Раунды и этапы'), h('h2', {}, 'Рекомендуемое обучение'),
+    h('div', { class: 'db-rounds' }, sources.map(source)),
     h('div', { class: 'db-groups' }, groups.map(group =>
       h('section', { class: `db-group db-${group.key}` }, h('h3', {}, group.title),
         group.topics.map(([id, name]) => topic(id, name, group.key))))));
@@ -167,11 +204,21 @@ function renderGraph({ sources, groups }, icon, courses, openCourse) {
 function drawEdges(map) {
   const svg = map.querySelector('svg.db-lines');
   const origin = map.getBoundingClientRect();
-  const boxes = new Map([...map.querySelectorAll('.db-node')].map(node => [node.dataset.id, node.getBoundingClientRect()]));
-  for (const path of svg.children) {
-    const a = boxes.get(path.dataset.from), b = boxes.get(path.dataset.to);
-    const x = a.right - origin.left, y = a.top + a.height / 2 - origin.top;
-    const end = b.left - origin.left - 1, top = b.top + b.height / 2 - origin.top;
+  // У каждой связи своя точка на границе карточки, в порядке соседей сверху вниз.
+  const paths = [...svg.children];
+  const ports = new Map();
+  for (const node of map.querySelectorAll('.db-node')) {
+    const id = node.dataset.id;
+    const box = node.getBoundingClientRect();
+    const edges = paths.filter(p => p.dataset.from === id || p.dataset.to === id);
+    const step = Math.min(10, box.height / (edges.length + 1));
+    const mid = box.top + box.height / 2 - origin.top;
+    ports.set(id, { box, y: p => mid + (edges.indexOf(p) - (edges.length - 1) / 2) * step });
+  }
+  for (const path of paths) {
+    const a = ports.get(path.dataset.from), b = ports.get(path.dataset.to);
+    const x = a.box.right - origin.left, y = a.y(path);
+    const end = b.box.left - origin.left - 1, top = b.y(path);
     const bend = (end - x) * 0.46;
     path.setAttribute('d', `M${x} ${y} C${x + bend} ${y} ${end - bend} ${top} ${end - 3} ${top} m-4 -3 l4 3 -4 3`);
   }

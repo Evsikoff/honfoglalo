@@ -1,0 +1,7 @@
+**
+!go.mod
+!banquiz/*.go
+banquiz/*_test.go
+!banquiz/web/**
+**/.env*
+**/.git

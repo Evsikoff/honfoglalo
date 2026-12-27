@@ -1,4 +1,27 @@
 const WARN_MS = 5000;
+const activeSfx = new Set();
+
+// Короткие эффекты из mp3. Ошибка автовоспроизведения не должна мешать игре.
+export function playSfx(file, volume = 1) {
+  if (typeof Audio === 'undefined') return null;
+  try {
+    const audio = new Audio(file);
+    audio.volume = volume;
+    activeSfx.add(audio);
+    const done = () => activeSfx.delete(audio);
+    audio.onended = done;
+    audio.onerror = done;
+    audio.play().catch(done);
+    return audio;
+  } catch {
+    return null;
+  }
+}
+
+export function stopSfx() {
+  for (const audio of activeSfx) audio.pause();
+  activeSfx.clear();
+}
 
 function audioContext() {
   const Ctx = globalThis.AudioContext || globalThis.webkitAudioContext;

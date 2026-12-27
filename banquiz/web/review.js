@@ -1,5 +1,6 @@
 import { h, fill, plural } from './dom.js';
 import { roundWindow } from './round-window.js';
+import { playSfx } from './sounds.js';
 
 const titles = {
   2: 'Трансактивная память команды',
@@ -13,7 +14,7 @@ export function mountReview(root, initial, { voice, icon, act, topicTags }) {
   const shell = roundWindow(root, { title: 'Разбор', icon, onReady() {} });
   const { frame, stage, caption, error } = shell;
   frame.classList.add('review-round');
-  let state = null, busy = false;
+  let state = null, busy = false, soundedKey = null;
 
   return {
     render(next, sending, flash) {
@@ -31,6 +32,11 @@ export function mountReview(root, initial, { voice, icon, act, topicTags }) {
 
   function draw() {
     const res = state.result;
+    const key = `${state.round}:${state.version}`;
+    if (soundedKey !== key) {
+      soundedKey = key;
+      playSfx(res.success ? 'round-pass.mp3' : 'round-fail.mp3');
+    }
     const title = titles[state.round] || `Раунд ${state.round}`;
     caption.textContent = `iTeam Lead  —  ${state.team_name}  —  Раунд ${state.round}. ${title}. Разбор.`;
     const questions = res.questions || [];

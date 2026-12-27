@@ -2,7 +2,7 @@
 
 import { h, fill } from './dom.js';
 import { roundWindow } from './round-window.js';
-import { countdownSounds } from './sounds.js';
+import { countdownSounds, playSfx } from './sounds.js';
 import { mountReleaseRoll, releaseRollCourse, releaseRollState } from './release-roll.js';
 
 export function createNumberRound({ stage, parseNumber, act }) {
@@ -17,6 +17,7 @@ export function createNumberRound({ stage, parseNumber, act }) {
     if (!numberForm) {
       const field = h('input', { inputmode: 'decimal', autocomplete: 'off', placeholder: 'Твой ответ',
         'aria-label': 'Числовой ответ', required: true, oninput: () => field.setCustomValidity('') });
+      field.addEventListener('invalid', () => playSfx('estimate-invalid.mp3'));
       const submit = h('button', { type: 'submit', title: 'Отправить ответ', 'aria-label': 'Отправить ответ' }, '↵');
       const clock = timed ? h('b', { class: 'ah-clock', role: 'timer', 'aria-label': 'Осталось времени' }) : null;
       const line = timed ? h('div') : null;
@@ -29,11 +30,15 @@ export function createNumberRound({ stage, parseNumber, act }) {
           field.reportValidity();
           return;
         }
+        playSfx('estimate-sent.mp3');
         act({ type: 'estimate', value });
       } }, h('h1', {}, c.text), h('div', { class: 'ah-entry' }, h('div', { class: 'ah-answer' }, field, clock), submit),
       timed ? h('div', { class: 'ah-time' }, line) : null);
       fill(stage, form);
-      if (timed) countdown = countdownSounds(form, deadline - performance.now());
+      if (timed) {
+        countdown = countdownSounds(form, deadline - performance.now());
+        playSfx('estimate-start.mp3');
+      }
       numberForm = () => {
         const answer = v.calibration.my;
         if (!timed) {
@@ -61,7 +66,9 @@ export function createNumberRound({ stage, parseNumber, act }) {
     numberForm();
   }
 
-  function leave(expired) {
+  function leave(expired, completed = false) {
+    const wasTimed = !!countdown;
+    if (completed && wasTimed && !expired) playSfx('estimate-early.mp3');
     clearInterval(ticker);
     countdown?.finish(expired);
     ticker = numberForm = countdown = deadline = null;
@@ -75,7 +82,8 @@ export function createNumberRound({ stage, parseNumber, act }) {
   return { show, leave, destroy, get active() { return !!numberForm; } };
 }
 
-export function calibrationResult(v, fmt, action) {
+export function calibrationResult(v, fmt, action, sound = false) {
+  if (sound) playSfx('estimate-target.mp3');
   const { scores, number, s } = v.result;
   const values = scores.map(p => fmt(p.points));
   const sum = scores.length > 6 ? 'Сумма баллов команды' : values.join(' + ');
@@ -88,7 +96,7 @@ export function calibrationResult(v, fmt, action) {
 }
 
 export function mountCalibration(root, { act, joinForm, parseNumber, icon, fmt, voice }) {
-  let v, me, busy, lastScreen, roll, rollAnim;
+  let v, me, busy, lastScreen, roll, rollAnim, targetSounded = false;
   const shell = roundWindow(root, { title: 'Пристрелка', icon, onReady() {} });
   const { caption, bar, stage, error, frame } = shell;
   const number = createNumberRound({ stage, parseNumber, act });
@@ -120,7 +128,8 @@ export function mountCalibration(root, { act, joinForm, parseNumber, icon, fmt, 
     bar.hidden = timed;
     frame.classList.toggle('ah-timed', timed);
     if (!timed && lastScreen === 'calibration') {
-      number.leave((screen === 'result' || screen === 'roll') && v.result.scores.some(p => p.timed_out));
+      number.leave((screen === 'result' || screen === 'roll') && v.result.scores.some(p => p.timed_out),
+        screen === 'result' || screen === 'roll');
     }
     if (screen !== lastScreen) {
       stage.scrollTop = 0;
@@ -157,7 +166,8 @@ export function mountCalibration(root, { act, joinForm, parseNumber, icon, fmt, 
       stage.querySelector('button').disabled = busy;
       return;
     }
-    fill(stage, calibrationResult(v, fmt, nextAction()));
+    fill(stage, calibrationResult(v, fmt, nextAction(), !targetSounded));
+    targetSounded = true;
     voice.show(frame);
   }
 

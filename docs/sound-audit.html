@@ -1,0 +1,724 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>iTeam Lead · Музыка и звуковые эффекты</title>
+<style>
+:root{--ink:#172944;--quiet:#506581;--line:#d5dfe9;--blue:#174eae;--green:#066356}
+*{box-sizing:border-box}
+body{background:#f4f7fa;color:var(--ink);font:16px/1.53 "Segoe UI",Arial,sans-serif;margin:0}
+main{width:min(1460px,95%);margin:38px auto 70px}
+header{margin:0 0 25px}
+.brand{font:bold 14px/1.4 Consolas,monospace;letter-spacing:1.5px;color:var(--blue);display:flex;align-items:center;gap:12px}
+h1{font-size:clamp(28px,4vw,47px);line-height:1.12;letter-spacing:-.03em;margin:12px 0 16px}
+p{margin:6px 0 10px;max-width:1080px}
+details{margin-top:16px;max-width:1160px}
+summary{font-weight:600;cursor:pointer;color:var(--blue)}
+details p{font-size:15px;margin-top:12px}
+code{font:0.91em/1.5 Consolas,monospace;overflow-wrap:anywhere}
+.panel{padding:18px;background:white;border:1px solid var(--line);border-radius:12px 12px 0 0}
+nav,.controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.controls{margin-top:15px}
+button,input,select{font:inherit;font-size:14px;background:white;color:var(--ink);border:1px solid #becddd;border-radius:7px;padding:9px 13px;min-height:40px}
+button,select{cursor:pointer}
+button:hover,select:hover{background:#ebf3ff}
+button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #3799ea;outline-offset:3px}
+nav button{font-weight:600}
+nav button[aria-pressed=true]{color:white;background:var(--ink);border-color:var(--ink)}
+nav span{font-size:13px;font-weight:400;margin-left:5px}
+input{flex:1;min-width:220px}
+select{max-width:100%}
+#count{color:var(--quiet);font-size:14px;margin:0 10px}
+#download{color:var(--blue);font-weight:600}
+table{width:100%;border-spacing:0;border-collapse:separate;table-layout:fixed;border-inline:1px solid var(--line);background:white}
+th,td{text-align:left;vertical-align:top;padding:18px 20px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+th{position:sticky;top:0;background:#e4ebf3;color:#263e5a;z-index:1;font-size:14px;padding-block:12px}
+th:first-child{width:26%}th:last-child{width:31%}
+td:first-child{font-weight:600}
+td:nth-child(2){font-size:15px}
+tr:hover td{background:#f7faff}
+.tag{display:block;color:var(--blue);font-size:13px;line-height:1.4;margin-bottom:6px;font-weight:700}
+[data-area=mini] .tag{color:var(--green)}
+[data-group=extra] .tag{color:#78522e}
+[data-group=music] .tag{color:#6342ad}
+.path{display:block;font:600 14px/1.5 Consolas,monospace;overflow-wrap:anywhere;color:var(--ink)}
+.where{font-size:13px;color:var(--quiet);margin-top:7px;line-height:1.6}
+.copy{display:block;font-size:13px;color:var(--blue);background:transparent;min-height:30px;padding:3px 0;border:none;text-align:left;margin-top:5px}
+.copy:hover{text-decoration:underline;background:transparent}
+.preview{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;font-size:13px;font-weight:400;color:var(--quiet)}
+.preview button{padding:5px 10px;min-height:33px;color:var(--blue);font-weight:600}
+.preview button[aria-pressed=true]{color:white;background:var(--blue)}
+.preview a{color:inherit}
+.controls label{display:flex;align-items:center;gap:6px;cursor:pointer;font-size:14px}
+#newOnly{width:17px;height:17px;min-width:0;min-height:0;flex:none;accent-color:var(--blue)}
+[hidden]{display:none!important}
+#none{padding:24px;text-align:center;background:white}
+footer{color:var(--quiet);font-size:14px;margin-top:18px}
+@media(max-width:820px){
+main{margin-top:21px;width:94%} .panel{padding:12px}nav button{padding:7px 10px}input,select{width:100%}
+thead{position:absolute;height:1px;width:1px;overflow:hidden;clip-path:inset(50%)}
+table,tbody,tr,td{display:block;width:100%}td{border:none;padding:6px 14px}td:first-child{padding-top:16px}td:last-child{padding-bottom:14px}
+tr{border-bottom:5px solid #e4ebf3}.copy{min-height:34px}
+}
+@media print{
+@page{size:A4 landscape;margin:12mm}
+body{background:white;font-size:10pt}main{margin:0;width:100%}
+h1{font-size:20pt}.panel,details,.copy,footer,.preview{display:none}
+table{border-collapse:collapse}th{position:static}td,th{padding:8px}tr{break-inside:avoid}
+td:nth-child(2),.tag,.path,.where{font-size:9pt}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div class="brand"><svg width="45" height="24" viewBox="0 0 45 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M2 10v4m7-8v12m7-16v20m7-15v10m7-12v14m7-10v6m6-4v2"/></svg> iTEAM LEAD</div>
+<h1>Музыка и звуки игры</h1>
+<p>В каталоге 3 заставки и 98 эффектов. Фильтр «Только новые» показывает звуки, созданные через ElevenLabs MCP. Остальные файлы скопированы из папки <code>web/</code> без изменений.</p>
+<p>Нажмите «Слушать» для проверки звука. Заставки здесь играют 5 секунд, полный трек доступен по ссылке MP3. Для воспроизведения в самой игре нужно подключить файлы в JavaScript.</p>
+<details>
+<summary>Что проверено и как подключить файлы</summary>
+<p><b>Проверка.</b> Учтены 6 раундов и 11 мини-игр в рабочей версии репозитория. Событие включено, если в коде нет отдельного вызова звука для этого действия или перехода. Во время него могут звучать речь, музыка или сигнал другого события. Промты и длительности эффектов предложены для производства. Одинаковые действия могут использовать общий файл.</p>
+<p><b>Заставки.</b> В раундах 1–3 уже звучат <code>adhoc.mp3</code>, <code>memory-domra.mp3</code> и <code>wells-chords.mp3</code>. Для раундов 4–6 в указанном модуле замените пустой объект в <code>opening</code> по образцу <code>memory.js</code>. Например, в <code>swarm.js</code> используйте <code>const opening = intro ? { audio: new Audio('swarm-intro.mp3') } : null</code>. Модуль <code>round-window.js</code> повторяет трек и останавливает его через 5 секунд.</p>
+<p><b>Тренажёр.</b> Пути указаны от корня репозитория. В <code>banquiz/web/</code> используйте для воспроизведения только имя файла. В режиме встроенной статики пересоберите Go-приложение. При запуске с <code>-web banquiz/web</code> достаточно обновить страницу после изменения файлов. Воспроизводите эффект один раз при изменении состояния, без повторов при опросе сервера или перерисовке экрана.</p>
+<p><b>Мини-игры.</b> Внутри папки <code>games/</code> используйте относительный адрес вида <code>audio/gap-found.mp3</code>. Создайте подпапку <code>audio</code>, если её ещё нет. Обработчик курсов в <code>banquiz/courses.go</code> разрешает вложенные MP3. Учитывайте переключатель звука. В T5 «Связь» меняет качество записи, для эффектов понадобится отдельное отключение. В T7 учитывайте режим тишины микшера.</p>
+<p><b>Уже озвучено.</b> Вход и выход игроков, поздравление тимлида, награды, предупреждение за 5 секунд и гонг пристрелки, старт и финиш движения «Релиза» уже имеют звуки. В T1–T4, T6 и T8–T11 учтён синтез Web Audio. В T5 есть запись разговора и обработка плохой связи, в T7 есть голоса участников и поправки. В T3, T6 и T11 основные действия уже озвучены.</p>
+<p><b>Дополнительно.</b> Кнопка «Дополнительные» показывает необязательные сигналы. Готовность и удаление отключившегося участника специально оставлены тихими в <code>banquiz/README.md</code>. Фоновое тиканье и гул шара также исключены. Для совпадающих событий оставляйте один главный сигнал, особенно во время голосового чата.</p>
+</details>
+</header>
+<section class="panel" aria-label="Фильтры"><nav aria-label="Разделы"><button data-view="all" aria-pressed="true">Все <span>101</span></button>
+<button data-view="music" aria-pressed="false">Музыка <span>3</span></button>
+<button data-view="team" aria-pressed="false">Тренажёр <span>26</span></button>
+<button data-view="mini" aria-pressed="false">Мини-игры <span>44</span></button>
+<button data-view="extra" aria-pressed="false">Дополнительные <span>28</span></button></nav>
+<div class="controls"><input id="search" type="search" aria-label="Поиск по таблице" placeholder="Поиск по событию, промту или файлу"><select id="scope" aria-label="Область"><option value="">Все разделы и курсы</option><option value="web">Приложение · banquiz/web</option><option value="t1">T1 · Хаддл</option><option value="t2">T2 · Коммутатор</option><option value="t3">T3 · Руль у Саши</option><option value="t4">T4 · Право на сомнение</option><option value="t5">T5 · Замкнутый контур</option><option value="t6">T6 · Три башни</option><option value="t7">T7 · Один микрофон</option><option value="t8">T8 · В печать!</option><option value="t9">T9 · Четвёртый цех</option><option value="t10">T10 · Резерв на блюдце</option><option value="t11">T11 · След на стене</option></select><button id="reset">Сбросить</button><span id="count" aria-live="polite"></span><button id="download">Скачать CSV ↓</button></div></section>
+<table aria-label="Музыка и звуки игры"><thead><tr><th scope="col">Игровое событие или раунд</th><th scope="col">Промт на русском языке</th><th scope="col">Файл и место подключения</th></tr></thead>
+<tbody>
+<tr data-group="music" data-area="web" data-scope="web" data-origin="original">
+<td><span class="tag">Музыка · Раунд 4</span> <span class="event">Эффект роя</span></td>
+<td><span class="prompt">Создай оригинальную заставку на 5 секунд. Несколько коротких щипков мандолины разбегаются по ритму и к четвёртой секунде сходятся в унисон. Лёгкая щётка по малому барабану. Без вокала и буквального жужжания. Оставь место голосам и сделай бесшовный стык.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/swarm-intro.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в swarm.js → mountSwarm</div></td>
+</tr>
+<tr data-group="music" data-area="web" data-scope="web" data-origin="original">
+<td><span class="tag">Музыка · Раунд 5</span> <span class="event">Оркестрация</span></td>
+<td><span class="prompt">Создай оригинальную инструментальную заставку на 5 секунд. Сначала сухой щелчок дирижёрской палочки, затем по очереди вступают кларнет, пиццикато виолончели и ксилофон. В конце сыграй короткий общий акцент. Тихий микс для голосового чата, бесшовный повтор.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/orch-intro.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в orch.js → mountOrch</div></td>
+</tr>
+<tr data-group="music" data-area="web" data-scope="web" data-origin="original">
+<td><span class="tag">Музыка · Раунд 6</span> <span class="event">Порядок из хаоса</span></td>
+<td><span class="prompt">Создай оригинальную заставку на 5 секунд. В первые две секунды рассыпь неровные удары деревянных брусков и отдельные звуки маримбы. Собери их в чёткий ритм и заверши тёплым аккордом до конца пятой секунды. Без вокала, без резкого баса. Бесшовный повтор под разговор.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/chaos-intro.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в chaos.js → mountChaos</div></td>
+</tr>
+<tr data-group="team" data-area="web" data-scope="web" data-origin="original">
+<td><span class="tag">Раунд 1</span> <span class="event">Тимлид выбирает ответ в Ad-hoc</span></td>
+<td><span class="prompt">Один короткий щелчок большой клавиши с тихим возвратом пружины, 0,10 с. Нейтральный звук без подсказки о правильности.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/answer-pick.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в adhoc.js → choice</div></td>
+</tr>
+<tr data-group="team" data-area="web" data-scope="web" data-origin="original">
+<td><span class="tag">Раунд 1</span> <span class="event">Тимлид ошибся. Команда получает 0 м и переходит к сбору</span></td>
+<td><span class="prompt">Два приглушённых удара по пустой деревянной коробке, второй ниже и тише. 0,45 с, без насмешки и резкого гула.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/adhoc-miss.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в adhoc.js → gather</div></td>
+</tr>
+<tr data-group="team" data-area="web" data-scope="web" data-origin="original">
+<td><span class="tag">Раунд 1</span> <span class="event">Вся команда в сети, запуск этапа стал доступен</span></td>
+<td><span class="prompt">Два негромких звука стеклянных фишек, которые встали рядом. Один светлый отклик через 0,15 с, общая длина 0,4 с. Дай затихнуть скрипу двери.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/team-full.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в adhoc.js → gather</div></td>
+</tr>
+<tr data-group="team" data-area="web" data-scope="web" data-origin="original">
+<td><span class="tag">Раунд 2</span> <span class="event">Игрок выбирает или меняет ответ, в том числе в черновике</span></td>
+<td><span class="prompt">Мягкий ход пластиковой клавиши старого компьютера и сухой щелчок фиксации, 0,09 с. Без оценки правильности, удобно повторять.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/memory-pick.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в memory.js → choose</div></td>
+</tr>
+<tr data-group="team" data-area="web" data-scope="web" data-origin="original">
+<td><span class="tag">Раунд 2</span> <span class="event">Игрок видит «Ты отвечаешь последним»</span></td>
+<td><span class="prompt">Два тихих постукивания пальцем по стеклу с короткой паузой, 0,35 с. Привлеки внимание одного игрока, не заглушая речь.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/memory-last.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в memory.js → update</div></td>
+</tr>
+<tr data-group="team" data-area="web" data-scope="web" data-origin="original">
+<td><span class="tag">Раунд 2</span> <span class="event">Последний игрок подтверждает ответ</span></td>
+<td><span class="prompt">Плотное нажатие клавиши ввода с коротким металлическим возвратом, 0,16 с. Звук отправки без победной интонации.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/memory-send.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в memory.js → mountMemory</div></td>
+</tr>
+<tr data-group="team" data-area="web" data-scope="web" data-origin="original">
+<td><span class="tag">Раунды 3 и 6</span> <span class="event">Первое нажатие открывает запрос «Точно?»</span></td>
+<td><span class="prompt">Один светлый деревянный щелчок с едва восходящим окончанием, 0,14 с. Сделай ощущение незавершённого действия.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/confirm-arm.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в wells.js → claim · chaos.js → submit</div></td>
+</tr>
+<tr data-group="team" data-area="web" data-scope="web" data-origin="original">
+<td><span class="tag">Раунды 3 и 6</span> <span class="event">Прошло 4 секунды, подтверждение сброшено</span></td>
+<td><span class="prompt">Короткий обратный ход подпружиненной кнопки, тихий нисходящий щелчок, 0,12 с. Без сигнала ошибки.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/confirm-expired.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в wells.js → claim · chaos.js → submit</div></td>
+</tr>
+<tr data-group="team" data-area="web" data-scope="web" data-origin="original">
+<td><span class="tag">Раунд 3</span> <span class="event">Игрок повторным нажатием заявляет, что у него верный вариант</span></td>
+<td><span class="prompt">Одна капля падает в неглубокий колодец. Короткий округлый всплеск и один тихий отзвук, всего 0,28 с. Не обозначай успех заранее.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/wells-claim.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в wells.js → claim</div></td>
+</tr>
+<tr data-group="team" data-area="web" data-scope="web" data-origin="original">
+<td><span class="tag">Раунд 4</span> <span class="event">Игрок выбирает или меняет один из четырёх ответов</span></td>
+<td><span class="prompt">Короткий щипок приглушённой струны с мягкой атакой, 0,09 с. Подходит для серии нажатий. Без жужжания и оценки ответа.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/swarm-pick.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в swarm.js → choose</div></td>
+</tr>
+<tr data-group="team" data-area="web" data-scope="web" data-origin="original">
+<td><span class="tag">Раунд 4</span> <span class="event">У игрока впервые заполнены все четыре ответа</span></td>
+<td><span class="prompt">Четыре очень тихих удара костяшек быстро сходятся в один ровный щелчок. 0,3 с. Подчеркни полноту набора без фанфар.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/swarm-complete.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в swarm.js → update</div></td>
+</tr>
+<tr data-group="team" data-area="web" data-scope="web" data-origin="original">
+<td><span class="tag">Раунд 5</span> <span class="event">Хранитель выбирает или меняет вариант в наборе</span></td>
+<td><span class="prompt">Один удар палочкой по деревянному пюпитру, мягкий и близкий. 0,10 с, без помещения и без намёка на правильность.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/orch-pick.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в orch.js → pick</div></td>
+</tr>
+<tr data-group="team" data-area="web" data-scope="web" data-origin="original">
+<td><span class="tag">Раунд 5</span> <span class="event">Игрок заполнил все свои наборы</span></td>
+<td><span class="prompt">Короткое двойное постукивание дирижёрской палочки с чёткой остановкой. 0,24 с, спокойно, без торжественного разрешения.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/orch-complete.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в orch.js → update</div></td>
+</tr>
+<tr data-group="team" data-area="web" data-scope="web" data-origin="original">
+<td><span class="tag">Раунд 6</span> <span class="event">Хранитель добавляет вариант в четвёрку</span></td>
+<td><span class="prompt">Маленькая магнитная фишка притягивается к доске. Сухой упругий щелчок, 0,10 с, без эха.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/chaos-add.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в chaos.js → toggle</div></td>
+</tr>
+<tr data-group="team" data-area="web" data-scope="web" data-origin="original">
+<td><span class="tag">Раунд 6</span> <span class="event">Хранитель снимает отметку с варианта</span></td>
+<td><span class="prompt">Магнитную фишку отрывают от доски. Тихий низкий отлип и лёгкий шорох, 0,11 с.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/chaos-remove.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в chaos.js → toggle</div></td>
+</tr>
+<tr data-group="team" data-area="web" data-scope="web" data-origin="original">
+<td><span class="tag">Раунд 6</span> <span class="event">Выбрано 4 из 4, кнопка отправки стала доступна</span></td>
+<td><span class="prompt">Четвёртая фишка закрывает паз лёгкой защёлкой, затем коротко звенит пластина. 0,22 с. Используй вместо обычного щелчка добавления.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/chaos-four.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в chaos.js → updatePlay</div></td>
+</tr>
+<tr data-group="team" data-area="web" data-scope="web" data-origin="original">
+<td><span class="tag">Раунд 6</span> <span class="event">Хранитель подтверждает отправку четвёрки</span></td>
+<td><span class="prompt">Четыре карточки сдвигаются в стопку и щёлкает зажим. Один быстрый жест, 0,25 с. Нейтральное подтверждение отправки.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/chaos-submit.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в chaos.js → submit</div></td>
+</tr>
+<tr data-group="team" data-area="web" data-scope="web" data-origin="original">
+<td><span class="tag">Раунды 2–6</span> <span class="event">На разборе появился результат «Раунд пройден»</span></td>
+<td><span class="prompt">Три мягких восходящих звука деревянного ксилофона с коротким светлым завершением. 0,65 с, без фанфар и длинного хвоста.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/round-pass.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в review.js → draw</div></td>
+</tr>
+<tr data-group="team" data-area="web" data-scope="web" data-origin="original">
+<td><span class="tag">Раунды 2–6</span> <span class="event">На разборе появился результат «Раунд не пройден»</span></td>
+<td><span class="prompt">Два нисходящих приглушённых удара по деревянным пластинам. 0,55 с, спокойное завершение, без сирены и комического проигрыша.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/round-fail.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в review.js → draw</div></td>
+</tr>
+<tr data-group="team" data-area="web" data-scope="web" data-origin="original">
+<td><span class="tag">Пристрелка · 1–6</span> <span class="event">Открылся числовой вопрос и начался отсчёт</span></td>
+<td><span class="prompt">Один короткий щелчок кнопки механического секундомера с тихим звоном пружины. 0,16 с, без последующего тиканья.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/estimate-start.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в calibration.js → show</div></td>
+</tr>
+<tr data-group="team" data-area="web" data-scope="web" data-origin="original">
+<td><span class="tag">Пристрелка · 1–6</span> <span class="event">Число не прошло проверку ввода</span></td>
+<td><span class="prompt">Негромкий двойной стук заблокированной клавиши, 0,15 с. Различимый даже на маленьком динамике, без тревожного писка.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/estimate-invalid.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в calibration.js → show</div></td>
+</tr>
+<tr data-group="team" data-area="web" data-scope="web" data-origin="new">
+<td><span class="tag">Пристрелка · 1–6</span> <span class="event">Число принято, на кнопке появилась галочка</span></td>
+<td><span class="prompt">Короткое нажатие клавиши калькулятора, за ним мягкая фиксация механизма. 0,18 с, без оценки точности.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/estimate-sent.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в calibration.js → show</div></td>
+</tr>
+<tr data-group="team" data-area="web" data-scope="web" data-origin="original">
+<td><span class="tag">Пристрелка · 1–6</span> <span class="event">Все ответили досрочно. Таймер остановился без гонга</span></td>
+<td><span class="prompt">Два быстрых щелчка стопора секундомера и тишина, 0,2 с. Без удара гонга и без звука катящегося шара.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/estimate-early.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в calibration.js → leave · adhoc.js → draw · calibration.js → draw</div></td>
+</tr>
+<tr data-group="team" data-area="web" data-scope="web" data-origin="original">
+<td><span class="tag">Пристрелка · 1–6</span> <span class="event">Появились мишень, баллы и расчёт S</span></td>
+<td><span class="prompt">Один мягкий удар дротика о пробковую мишень с кратким дрожанием хвостовика, 0,32 с. Без свиста и салюта.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/estimate-target.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в calibration.js → calibrationResult</div></td>
+</tr>
+<tr data-group="team" data-area="web" data-scope="web" data-origin="original">
+<td><span class="tag">Итоги партии</span> <span class="event">Игра завершена, «Релиз» преодолел ненулевое расстояние</span></td>
+<td><span class="prompt">Короткая финальная отбивка, 1,1 с. Быстрый перекат деревянных бусин, затем светлый созвучный удар маримбы и колокольчика. Без медных духовых, оставь место сигналу награды.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/finish-distance.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в totals.js → draw</div></td>
+</tr>
+<tr data-group="team" data-area="web" data-scope="web" data-origin="original">
+<td><span class="tag">Итоги партии</span> <span class="event">Игра завершена с результатом «Ком не сдвинулся с места»</span></td>
+<td><span class="prompt">Деревянный шар чуть качнулся в пазу и мягко осел с двумя затухающими постукиваниями. 0,7 с. Без грустной мелодии и насмешки.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/finish-zero.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в totals.js → draw</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t1" data-origin="original">
+<td><span class="tag">T1 · Хаддл</span> <span class="event">Повторно позвали лишнего коллегу или снова выбрали хаддл для обычной просьбы. Штраф уже учтён</span></td>
+<td><span class="prompt">Тихий сухой отскок клавиши и короткий шорох, 0,13 с. Напомни о прежней ошибке без ощущения нового штрафа.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t1/games/audio/repeat-warning.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → toggleInvite · game.js → setRequest</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t1" data-origin="original">
+<td><span class="tag">T1 · Хаддл</span> <span class="event">На часах встречи осталась одна игровая минута, индикатор сменил цвет</span></td>
+<td><span class="prompt">Один мягкий стук по корпусу настольных часов с коротким стеклянным откликом, 0,22 с. Без тиканья и тревоги.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t1/games/audio/minute-left.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → updateMeetingView</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t2" data-origin="original">
+<td><span class="tag">T2 · Коммутатор</span> <span class="event">Начало первой или второй смены с передачей знаний</span></td>
+<td><span class="prompt">Включается старый телефонный коммутатор. Два тихих щелчка реле и короткий чистый сигнал свободной линии, 0,4 с.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t2/games/audio/shift-start.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → startRound</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t2" data-origin="original">
+<td><span class="tag">T2 · Коммутатор</span> <span class="event">Открылся экран «Макс уходит в отпуск»</span></td>
+<td><span class="prompt">Одна линия коммутатора отключилась. Слабо щёлкнул переключатель, загудела и сразу затихла линия, 0,42 с.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t2/games/audio/transfer-open.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → renderTransfer</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t2" data-origin="original">
+<td><span class="tag">T2 · Коммутатор</span> <span class="event">Вторая смена начата без передачи знаний</span></td>
+<td><span class="prompt">Щелчок реле и короткий прерванный гудок незанятого канала. 0,36 с. Это отдельный вариант сигнала начала смены.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t2/games/audio/shift-unassigned.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → handleAction</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t2" data-origin="original">
+<td><span class="tag">T2 · Коммутатор</span> <span class="event">Заявка снята с выбора повторным нажатием или штекер отпущен мимо гнезда</span></td>
+<td><span class="prompt">Короткий шорох гибкого кабеля и мягкий стук резинового штекера о панель. 0,19 с, без звука штрафа.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t2/games/audio/jack-cancel.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → onQuestionClick · game.js → onPointerUp</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t2" data-origin="original">
+<td><span class="tag">T2 · Коммутатор</span> <span class="event">Игрок нажал на эксперта, не выбрав заявку</span></td>
+<td><span class="prompt">Глухой одиночный тычок по бакелитовой панели телефона, 0,11 с. Без гудка занятой линии.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t2/games/audio/no-request.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → onExpertClick</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t4" data-origin="new">
+<td><span class="tag">T4 · Право на сомнение</span> <span class="event">Игрок вручную переключил вкладки «Реакция» и «Действие»</span></td>
+<td><span class="prompt">Угол плотной бумажной карточки скользит под соседний лист. 0,14 с. Без штампа и скрипа пера.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t4/games/audio/part-tab.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → selectPart</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t5" data-origin="new">
+<td><span class="tag">T5 · Замкнутый контур</span> <span class="event">В расшифровке найден пропуск проверки</span></td>
+<td><span class="prompt">Короткий цифровой импульс старого терминала и сухая фиксация курсора. 0,23 с. Уверенный, но промежуточный успех.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t5/games/audio/gap-found.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → data.line</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t5" data-origin="new">
+<td><span class="tag">T5 · Замкнутый контур</span> <span class="event">Выбрана реплика без пропуска проверки, −10 баллов</span></td>
+<td><span class="prompt">Один низкий приглушённый сигнал системного динамика, 0,17 с, с мягким спадом. Оставь запись разговора разборчивой.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t5/games/audio/wrong-line.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → miss</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t5" data-origin="new">
+<td><span class="tag">T5 · Замкнутый контур</span> <span class="event">Ошибочная реплика Антона, −20 баллов</span></td>
+<td><span class="prompt">Два коротких нисходящих импульса в стиле старого компьютера, 0,27 с. Более заметно, чем одиночный сигнал, без резкого треска.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t5/games/audio/wrong-reply.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → miss</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t5" data-origin="new">
+<td><span class="tag">T5 · Замкнутый контур</span> <span class="event">Повтор уже учтённой ошибки без списания баллов</span></td>
+<td><span class="prompt">Один тихий щелчок заблокированной клавиши, 0,08 с, без понижения тона. Только напоминание.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t5/games/audio/mistake-repeat.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → miss</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t5" data-origin="new">
+<td><span class="tag">T5 · Замкнутый контур</span> <span class="event">Верная промежуточная реплика открыла следующий шаг сверки</span></td>
+<td><span class="prompt">Короткое электронное «тип» с мягким подъёмом и щелчком реле, 0,16 с. Без речи и финального акцента.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t5/games/audio/step-ok.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → data.answer</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t5" data-origin="new">
+<td><span class="tag">T5 · Замкнутый контур</span> <span class="event">Замкнут первый из двух контуров</span></td>
+<td><span class="prompt">Два раздельных щелчка контактов сливаются в устойчивый мягкий тон. 0,44 с. Оставь ощущение продолжения.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t5/games/audio/loop-one.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → completed.add</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t5" data-origin="new">
+<td><span class="tag">T5 · Замкнутый контур</span> <span class="event">Замкнуты оба контура, подсчитан результат из 300 баллов</span></td>
+<td><span class="prompt">Две пары контактов замыкаются, в ответ звучит светлое созвучие электронного терминала. 0,8 с, чистый короткий конец без голоса.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t5/games/audio/loop-both.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → completed.add</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t7" data-origin="new">
+<td><span class="tag">T7 · Один микрофон</span> <span class="event">Верная первая фраза ведущего остановила перебивания</span></td>
+<td><span class="prompt">Шумный пульт переключается на один канал. Один плотный щелчок реле с очень коротким спадом шума, 0,23 с. Без речи.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t7/games/audio/floor-clear.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → opening</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t7" data-origin="new">
+<td><span class="tag">T7 · Один микрофон</span> <span class="event">Спикер добавлен в очередь</span></td>
+<td><span class="prompt">Фейдер движется вверх по короткой дорожке и тихо защёлкивается. 0,14 с, близкий сухой пластик.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t7/games/audio/queue-add.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → channel</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t7" data-origin="new">
+<td><span class="tag">T7 · Один микрофон</span> <span class="event">Спикер убран из очереди или очередь очищена</span></td>
+<td><span class="prompt">Ползунок микшера быстро сдвинут вниз до мягкого упора, 0,15 с. Один жест даже для сброса всей очереди.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t7/games/audio/queue-remove.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → channel · game.js → clear</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t7" data-origin="new">
+<td><span class="tag">T7 · Один микрофон</span> <span class="event">Попытка добавить четвёртого спикера в заполненную очередь</span></td>
+<td><span class="prompt">Короткий механический упор ползунка без фиксации. 0,1 с, без сигнала потери баллов.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t7/games/audio/queue-full.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → channel</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t7" data-origin="new">
+<td><span class="tag">T7 · Один микрофон</span> <span class="event">Ведущий утвердил очередь из трёх спикеров</span></td>
+<td><span class="prompt">Три почти слитных щелчка кнопок микшера, за ними тихий светлый сигнал готовности. 0,32 с.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t7/games/audio/queue-lock.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → lock</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t7" data-origin="new">
+<td><span class="tag">T7 · Один микрофон</span> <span class="event">Ошибка ведущего в правилах эфира, очереди или разборе чата, −10 баллов</span></td>
+<td><span class="prompt">Два приглушённых низких импульса от панели микшера, 0,22 с. Без резкого писка и помех речи.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t7/games/audio/protocol-error.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → penalty</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t7" data-origin="new">
+<td><span class="tag">T7 · Один микрофон</span> <span class="event">Попытка перебить докладчика во время речи</span></td>
+<td><span class="prompt">Короткий, сильно приглушённый шорох переключения радиоканала и щелчок блокировки, 0,15 с. Не перекрывай говорящего.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t7/games/audio/interrupt.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → channel</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t7" data-origin="new">
+<td><span class="tag">T7 · Один микрофон</span> <span class="event">Напарник запросил микрофон в чате</span></td>
+<td><span class="prompt">Один тихий округлый звук входящего сообщения, 0,14 с. Одинаковый для повтора и важной поправки, чтобы не раскрыть ответ.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t7/games/audio/chat-request.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → prepChat · game.js → speak</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t7" data-origin="new">
+<td><span class="tag">T7 · Один микрофон</span> <span class="event">Доклад или поправка занесены в протокол</span></td>
+<td><span class="prompt">Короткий щелчок клавиши записи и тонкий бумажный шорох, 0,18 с. Без голоса, удобно повторять после каждой реплики.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t7/games/audio/logged.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → heard</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t7" data-origin="new">
+<td><span class="tag">T7 · Один микрофон</span> <span class="event">Ведущий верно оставил повторные данные в чате</span></td>
+<td><span class="prompt">Один мягкий щелчок закрытия канала и короткий чистый отзвук, 0,18 с. Негромкое подтверждение решения.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t7/games/audio/chat-hold.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → moderate</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t7" data-origin="new">
+<td><span class="tag">T7 · Один микрофон</span> <span class="event">Ведущий пропустил важную поправку, −20 баллов</span></td>
+<td><span class="prompt">Два низких сигнала пульта с коротким обрывом связи между ними, 0,36 с. Серьёзнее обычного предупреждения, без сирены.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t7/games/audio/update-missed.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → moderate</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t7" data-origin="new">
+<td><span class="tag">T7 · Один микрофон</span> <span class="event">Созвон завершён, открыт план двух рейсов</span></td>
+<td><span class="prompt">Затихает щелчок последнего реле, на стол ложится лист маршрута. 0,35 с. Чёткий переход от пульта к планированию.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t7/games/audio/dispatch-open.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → advance</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t7" data-origin="new">
+<td><span class="tag">T7 · Один микрофон</span> <span class="event">Игрок выбрал или изменил время выезда и ворота для рейса</span></td>
+<td><span class="prompt">Сухой короткий щелчок магнитной метки на маршрутной доске, 0,10 с. Не подсказывай, верно ли выбрано время.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t7/games/audio/route-pick.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → route</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t7" data-origin="new">
+<td><span class="tag">T7 · Один микрофон</span> <span class="event">Отправлен неверный план доставки</span></td>
+<td><span class="prompt">Короткий механический отказ диспетчерской кнопки и два глухих импульса вниз. 0,32 с. Без автомобильного гудка.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t7/games/audio/route-fail.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → send</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t7" data-origin="new">
+<td><span class="tag">T7 · Один микрофон</span> <span class="event">Оба рейса прибыли вовремя, открыт итог созвона</span></td>
+<td><span class="prompt">Два мягких удара штампа по накладным, затем светлый короткий сигнал диспетчерской. 0,8 с, без речи и звука мотора.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t7/games/audio/delivered.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → send</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t8" data-origin="new">
+<td><span class="tag">T8 · В печать!</span> <span class="event">Станок зажевал бумагу после 40 листов</span></td>
+<td><span class="prompt">Короткий скрежет остановившихся валиков, резкий хруст сминаемой бумаги и глухой стопор. Всего 0,45 с, без аварийной сирены.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t8/games/audio/press-jam.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → applyPress</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t8" data-origin="new">
+<td><span class="tag">T8 · В печать!</span> <span class="event">Печать прервалась в ожидании следующей команды</span></td>
+<td><span class="prompt">Тихо отпустилась муфта, вал замедлился и остановился. 0,24 с, без хруста бумаги. Звук штатной паузы.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t8/games/audio/press-wait.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → applyPress</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t8" data-origin="new">
+<td><span class="tag">T8 · В печать!</span> <span class="event">Во время симуляции часы впервые перешли срок заказа</span></td>
+<td><span class="prompt">Один негромкий удар пружинного часового колокольчика, 0,32 с. Слышен поверх станка, не похож на финал попытки.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t8/games/audio/deadline.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → applyPress</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t8" data-origin="new">
+<td><span class="tag">T8 · В печать!</span> <span class="event">Тираж напечатан, последняя пачка легла в лоток</span></td>
+<td><span class="prompt">Короткий шелест стопки листов с мягким низким хлопком по лотку, 0,28 с. Отдели остановку станка от итоговой оценки.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t8/games/audio/stack-land.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → applyPress</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t9" data-origin="new">
+<td><span class="tag">T9 · Четвёртый цех</span> <span class="event">Владелец перешёл к следующей из четырёх версий</span></td>
+<td><span class="prompt">Лёгкий щелчок поворотного переключателя на один шаг, 0,09 с. Одинаковый звук для каждой версии, без подсказки.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t9/games/audio/version-next.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → updateOwner</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t9" data-origin="new">
+<td><span class="tag">T9 · Четвёртый цех</span> <span class="event">До конца объяснения осталось 5 секунд</span></td>
+<td><span class="prompt">Один приглушённый удар по тонкой металлической пластине, 0,18 с. Спокойно, без повторного тиканья.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t9/games/audio/owner-warn.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → updateOwner</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t9" data-origin="new">
+<td><span class="tag">T9 · Четвёртый цех</span> <span class="event">Через 15 секунд объяснение завершилось, поиск продолжается</span></td>
+<td><span class="prompt">Коротко сработало заводское реле, за ним один мягкий металлический отклик. 0,28 с, без интонации поражения.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t9/games/audio/owner-done.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → updateOwner</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t9" data-origin="new">
+<td><span class="tag">T9 · Четвёртый цех</span> <span class="event">Началось перетаскивание коллеги между цехами</span></td>
+<td><span class="prompt">Маленькая деревянная фишка отрывается от планшета с тихим сухим щелчком. 0,10 с, без звонкого подтверждения.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t9/games/audio/helper-lift.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → onDragMove</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t9" data-origin="new">
+<td><span class="tag">T9 · Четвёртый цех</span> <span class="event">Коллегу отпустили вне цеха или вернули на то же место</span></td>
+<td><span class="prompt">Фишка проскользнула назад по доске и тихо стукнулась об упор. 0,2 с, без штрафного сигнала.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t9/games/audio/helper-back.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → onDragEnd · game.js → assignHelper</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t9" data-origin="new">
+<td><span class="tag">T9 · Четвёртый цех</span> <span class="event">Игрок нажал на цех, не выбрав коллегу</span></td>
+<td><span class="prompt">Один полый негромкий стук по пустому гнезду на деревянной панели. 0,12 с, без звука назначения.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t9/games/audio/helper-needed.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → onShopClick</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t10" data-origin="new">
+<td><span class="tag">T10 · Резерв на блюдце</span> <span class="event">Игрок начал перетаскивать чайник</span></td>
+<td><span class="prompt">Лёгкий шорох фарфорового донышка по скатерти и едва слышный звон крышки при подъёме. 0,17 с.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t10/games/audio/pot-lift.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → onDragMove</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t10" data-origin="new">
+<td><span class="tag">T10 · Резерв на блюдце</span> <span class="event">Чайник отпустили мимо блюдца</span></td>
+<td><span class="prompt">Фарфоровый чайник мягко вернулся на скатерть. Низкий стук и короткое дрожание крышки, 0,24 с, без звона блюдца.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t10/games/audio/pot-miss.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → onDragEnd</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t10" data-origin="new">
+<td><span class="tag">T10 · Резерв на блюдце</span> <span class="event">Игрок нажал на готовую чашку, расписанный чайник или чайник в резерве</span></td>
+<td><span class="prompt">Лёгкое одиночное касание ногтем глазури, 0,15 с. Сдержанный отклик без звука награды и нового мазка.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t10/games/audio/item-inactive.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → clickCup · game.js → clickPot</div></td>
+</tr>
+<tr data-group="mini" data-area="mini" data-scope="t10" data-origin="new">
+<td><span class="tag">T10 · Резерв на блюдце</span> <span class="event">Игрок нажал на блюдце до разблокировки</span></td>
+<td><span class="prompt">Глухой стук деревянной ручки кисточки по сукну, 0,12 с. Без высокого фарфорового звона, который означал бы готовность.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t10/games/audio/saucer-locked.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → readyPark</div></td>
+</tr>
+<tr data-group="extra" data-area="web" data-scope="web" data-origin="new">
+<td><span class="tag">Доп. · Команда</span> <span class="event">Игрок поставил отметку «Готов» при сборе или после пристрелки первого раунда</span></td>
+<td><span class="prompt">Один мягкий щелчок переключателя с коротким светлым ответом, 0,14 с. Только для самого игрока.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/ready.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в adhoc.js → action</div></td>
+</tr>
+<tr data-group="extra" data-area="web" data-scope="web" data-origin="new">
+<td><span class="tag">Доп. · Команда</span> <span class="event">Из состава убрали уже отключённого участника</span></td>
+<td><span class="prompt">Одна бумажная карточка негромко выскальзывает из держателя, 0,21 с. Без хлопка двери, только для инициатора.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/roster-remove.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в team.js → send</div></td>
+</tr>
+<tr data-group="extra" data-area="web" data-scope="web" data-origin="new">
+<td><span class="tag">Доп. · Команда</span> <span class="event">Изменилось число ответивших коллег или отправленных наборов в раундах 2, 4–6</span></td>
+<td><span class="prompt">Тихий одиночный стук счётной костяшки, 0,08 с. Один раз на обновление группы, без оценки правильности.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/peer-progress.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в memory.js → update · swarm.js → update · orch.js → update · chaos.js → updatePlay</div></td>
+</tr>
+<tr data-group="extra" data-area="web" data-scope="web" data-origin="new">
+<td><span class="tag">Доп. · Команда</span> <span class="event">Игрок ждал задания и получил свою часть в раундах 3, 5 или 6</span></td>
+<td><span class="prompt">Карточка выскальзывает из конверта и мягко ложится на стол, 0,26 с. Не подсказывай роль или правильный ответ.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/role-arrived.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в wells.js → updatePlay · orch.js → updatePlay · chaos.js → updatePlay</div></td>
+</tr>
+<tr data-group="extra" data-area="web" data-scope="web" data-origin="new">
+<td><span class="tag">Доп. · Команда</span> <span class="event">Секретная ссылка скопирована</span></td>
+<td><span class="prompt">Два лёгких щелчка, как у маленького зажима для бумаг. 0,16 с, без звука системного уведомления.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/link-copied.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в round-window.js → invitation</div></td>
+</tr>
+<tr data-group="extra" data-area="web" data-scope="web" data-origin="new">
+<td><span class="tag">Доп. · Команда</span> <span class="event">Игрок вручную перелистнул карточку правил</span></td>
+<td><span class="prompt">Тонкая пластиковая карточка скользит по стопке, 0,13 с. Без щелчков и длинного хвоста.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/rules-page.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в rules.js → go</div></td>
+</tr>
+<tr data-group="extra" data-area="web" data-scope="web" data-origin="new">
+<td><span class="tag">Доп. · Команда</span> <span class="event">Действие не принято сервером</span></td>
+<td><span class="prompt">Короткий низкий сигнал с мягким обрывом, 0,24 с. Отдели техническую проблему от оценки ответа.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/action-rejected.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в team.js → send</div></td>
+</tr>
+<tr data-group="extra" data-area="web" data-scope="web" data-origin="new">
+<td><span class="tag">Доп. · Команда</span> <span class="event">Пропала связь с игрой или голосовым чатом</span></td>
+<td><span class="prompt">Два тихих импульса с понижением и краткий провал сигнала. 0,36 с. Без хлопка двери, срабатывает один раз за обрыв.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/connection-lost.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в team.js → poll · voice.js → connect</div></td>
+</tr>
+<tr data-group="extra" data-area="web" data-scope="web" data-origin="new">
+<td><span class="tag">Доп. · Команда</span> <span class="event">Соединение с игрой или голосовым чатом восстановлено</span></td>
+<td><span class="prompt">Два коротких мягких электронных импульса снизу вверх, 0,27 с. Без торжественного акцента.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/connection-back.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в team.js → apply · voice.js → connect</div></td>
+</tr>
+<tr data-group="extra" data-area="web" data-scope="web" data-origin="new">
+<td><span class="tag">Доп. · Команда</span> <span class="event">Игрок включил микрофон или прослушивание команды</span></td>
+<td><span class="prompt">Короткий щелчок микрофонной кнопки с едва слышным восходящим тоном, 0,11 с. Только локально, без речи.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/voice-on.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в voice.js → toggleMic · voice.js → toggleListen</div></td>
+</tr>
+<tr data-group="extra" data-area="web" data-scope="web" data-origin="new">
+<td><span class="tag">Доп. · Команда</span> <span class="event">Игрок выключил микрофон или прослушивание команды</span></td>
+<td><span class="prompt">Щелчок отпущенной кнопки с тихим нисходящим тоном, 0,10 с. Не отправляй сигнал в голосовой канал.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/voice-off.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в voice.js → toggleMic · voice.js → toggleListen</div></td>
+</tr>
+<tr data-group="extra" data-area="web" data-scope="web" data-origin="new">
+<td><span class="tag">Доп. · Итоги партии</span> <span class="event">Открылся «Разбор полётов»</span></td>
+<td><span class="prompt">Лёгкий взмах бумажного самолётика и мягкая посадка на пачку документов, 0,42 с. Без шума самолётного двигателя.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/debrief-open.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в debrief.js → show</div></td>
+</tr>
+<tr data-group="extra" data-area="web" data-scope="web" data-origin="new">
+<td><span class="tag">Доп. · Итоги партии</span> <span class="event">Игрок нажал на раунд в разборе и выделил связанные темы</span></td>
+<td><span class="prompt">Карандаш быстро провёл короткую линию по бумаге, в конце мягко коснулся точки. 0,18 с.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/debrief-link.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в debrief.js → node</div></td>
+</tr>
+<tr data-group="extra" data-area="web" data-scope="web" data-origin="new">
+<td><span class="tag">Доп. · Курсы</span> <span class="event">Переход с последнего слайда курса в мини-игру</span></td>
+<td><span class="prompt">Щелчок картриджа и короткий светлый электронный отклик, 0,24 с. Дай затихнуть голосу лектора.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/course-enter.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в course.js → startGame</div></td>
+</tr>
+<tr data-group="extra" data-area="web" data-scope="web" data-origin="new">
+<td><span class="tag">Доп. · Курсы</span> <span class="event">Возврат из мини-игры к слайду курса</span></td>
+<td><span class="prompt">Мягкий шорох листа и негромкая фиксация страницы. 0,18 с, без затяжного тона перед озвучкой.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">banquiz/web/course-return.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в course.js → returnToSlide</div></td>
+</tr>
+<tr data-group="extra" data-area="mini" data-scope="t1" data-origin="new">
+<td><span class="tag">Доп. · T1 · Хаддл</span> <span class="event">Возврат к правилам хаддла</span></td>
+<td><span class="prompt">Тихий щелчок закрытия окна звонка, затем лёгкий шорох карточки. 0,2 с, без голоса.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t1/games/audio/briefing.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → handleAction</div></td>
+</tr>
+<tr data-group="extra" data-area="mini" data-scope="t2" data-origin="new">
+<td><span class="tag">Доп. · T2 · Коммутатор</span> <span class="event">Возврат к правилам или сброс коммутатора</span></td>
+<td><span class="prompt">Короткий общий сброс группы реле и тихая остановка, 0,2 с. Без телефонного гудка.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t2/games/audio/briefing.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → handleAction</div></td>
+</tr>
+<tr data-group="extra" data-area="mini" data-scope="t3" data-origin="new">
+<td><span class="tag">Доп. · T3 · Руль у Саши</span> <span class="event">Возврат к правилам из кабины</span></td>
+<td><span class="prompt">Короткий щелчок тумблера приборной панели с мягким ходом назад, 0,16 с. Без двигателя.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t3/games/audio/briefing.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → renderBriefing</div></td>
+</tr>
+<tr data-group="extra" data-area="mini" data-scope="t4" data-origin="new">
+<td><span class="tag">Доп. · T4 · Право на сомнение</span> <span class="event">Возврат к правилам из протокола встречи</span></td>
+<td><span class="prompt">Плотная обложка закрывается поверх листов протокола. 0,25 с, без удара печати.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t4/games/audio/briefing.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → handleAction</div></td>
+</tr>
+<tr data-group="extra" data-area="mini" data-scope="t5" data-origin="new">
+<td><span class="tag">Доп. · T5 · Замкнутый контур</span> <span class="event">Пауза записи по кнопке или пробелу</span></td>
+<td><span class="prompt">Короткий сухой щелчок клавиши паузы на старой клавиатуре. 0,09 с. Не имитируй обрыв звонка.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t5/games/audio/pause.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в audio.js → play.onclick</div></td>
+</tr>
+<tr data-group="extra" data-area="mini" data-scope="t5" data-origin="new">
+<td><span class="tag">Доп. · T5 · Замкнутый контур</span> <span class="event">Перемотка записи на 5 секунд или отпускание ползунка</span></td>
+<td><span class="prompt">Тихий короткий шорох ленты с точной остановкой, 0,12 с. Без перемотанной речи, один звук на жест.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t5/games/audio/seek.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в audio.js → jump</div></td>
+</tr>
+<tr data-group="extra" data-area="mini" data-scope="t5" data-origin="new">
+<td><span class="tag">Доп. · T5 · Замкнутый контур</span> <span class="event">Возврат к расшифровке из задания или с экрана результата</span></td>
+<td><span class="prompt">Тихий обратный щелчок клавиши и короткий спад электронного тона, 0,14 с.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t5/games/audio/transcript.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → back</div></td>
+</tr>
+<tr data-group="extra" data-area="mini" data-scope="t5" data-origin="new">
+<td><span class="tag">Доп. · T5 · Замкнутый контур</span> <span class="event">Подтверждён сброс попытки</span></td>
+<td><span class="prompt">Два сухих щелчка клавиши сброса с затухающим электронным импульсом, 0,23 с. Не запускай при первой загрузке.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t5/games/audio/reset.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → popup.onclose</div></td>
+</tr>
+<tr data-group="extra" data-area="mini" data-scope="t6" data-origin="new">
+<td><span class="tag">Доп. · T6 · Три башни</span> <span class="event">Возврат к правилам из хроники</span></td>
+<td><span class="prompt">Мягкое сворачивание короткого свитка и тихое касание деревянного стола, 0,28 с.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t6/games/audio/briefing.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → handleAction</div></td>
+</tr>
+<tr data-group="extra" data-area="mini" data-scope="t7" data-origin="new">
+<td><span class="tag">Доп. · T7 · Один микрофон</span> <span class="event">Возврат к правилам или подтверждённый сброс созвона</span></td>
+<td><span class="prompt">Мягкий щелчок общего переключателя пульта и спад фонового шороха, 0,21 с. Без голосов.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t7/games/audio/briefing.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → brief</div></td>
+</tr>
+<tr data-group="extra" data-area="mini" data-scope="t9" data-origin="new">
+<td><span class="tag">Доп. · T9 · Четвёртый цех</span> <span class="event">Возврат к правилам из цеха</span></td>
+<td><span class="prompt">Короткий механический щелчок слабо натянутой пружины и сухой шорох чертежа, 0,22 с.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t9/games/audio/briefing.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → handleAction</div></td>
+</tr>
+<tr data-group="extra" data-area="mini" data-scope="t10" data-origin="new">
+<td><span class="tag">Доп. · T10 · Резерв на блюдце</span> <span class="event">Возврат к правилам росписи</span></td>
+<td><span class="prompt">Кисточку аккуратно кладут на деревянную подставку, 0,17 с, без звона посуды.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t10/games/audio/briefing.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → handleAction</div></td>
+</tr>
+<tr data-group="extra" data-area="mini" data-scope="t11" data-origin="new">
+<td><span class="tag">Доп. · T11 · След на стене</span> <span class="event">Возврат к правилам со стены записок</span></td>
+<td><span class="prompt">Листок отклеивается от шероховатой стены. 0,23 с, тихий сухой шелест без сигнала ошибки.</span><button class="copy" data-label="Копировать промт">Копировать промт</button></td>
+<td><code class="path">assets/courses/t11/games/audio/briefing.mp3</code><button class="copy" data-label="Копировать путь">Копировать путь</button><div class="where">Подключить в game.js → handleAction</div></td>
+</tr>
+</tbody>
+</table>
+<div id="none" hidden>По этому запросу ничего не найдено. Измените запрос или сбросьте фильтры.</div>
+<footer>В выгрузку CSV входят только видимые строки. Пути указаны от корня репозитория. Все предложенные файлы требуют подключения.</footer>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const rows = [...document.querySelectorAll('tbody tr')];
+const buttons = [...document.querySelectorAll('nav button')];
+const search = $('search'), scope = $('scope');
+const newLabel = document.createElement('label');
+newLabel.innerHTML = '<input id="newOnly" type="checkbox"> Только новые';
+scope.after(newLabel);
+const newOnly = $('newOnly');
+let current;
+function stopPlayback() {
+  if (!current) return;
+  const {audio, play, timer} = current;
+  current = null;
+  clearTimeout(timer);
+  audio.pause();
+  play.textContent = '▶ Слушать';
+  play.setAttribute('aria-pressed', 'false');
+}
+for (const row of rows) {
+  const path = row.querySelector('.path').textContent;
+  const preview = document.createElement('div');
+  preview.className = 'preview';
+  const play = document.createElement('button');
+  play.textContent = '▶ Слушать';
+  play.setAttribute('aria-pressed', 'false');
+  play.setAttribute('aria-label', 'Прослушать · ' + row.querySelector('.event').textContent);
+  const open = document.createElement('a');
+  open.href = '../' + path;
+  open.target = '_blank';
+  open.rel = 'noopener';
+  open.textContent = 'MP3';
+  const info = document.createElement('span');
+  info.textContent = row.dataset.origin === 'new' ? 'Новый' : 'Исходный';
+  preview.append(play, open, info);
+  row.cells[0].append(preview);
+  play.onclick = () => {
+    const same = current?.row === row;
+    stopPlayback();
+    if (same) return;
+    const audio = new Audio(open.href);
+    audio.volume = row.dataset.group === 'music' ? 0.22 : 0.65;
+    current = {audio, row, play};
+    play.textContent = '■ Стоп';
+    play.setAttribute('aria-pressed','true');
+    audio.onended = () => { if (current?.audio === audio) stopPlayback(); };
+    audio.play().then(() => {
+      if (current?.audio === audio && row.dataset.group === 'music') {
+        current.timer = setTimeout(stopPlayback, 5000);
+      }
+    }).catch(() => {
+      if (current?.audio !== audio) return;
+      stopPlayback();
+      info.textContent = 'Не удалось воспроизвести';
+    });
+  };
+}
+window.addEventListener('pagehide',stopPlayback);
+let group = 'all';
+function normalize(s) {return s.toLowerCase().replaceAll('ё','е').replace(/т(?=\d)/g,'t')}
+function filter() {
+  const words = normalize(search.value).trim().split(/\s+/);
+  let count = 0;
+  for (const row of rows) {
+    const ok = (group === 'all' || group === row.dataset.group)
+      && (!newOnly.checked || row.dataset.origin === 'new')
+      && (!scope.value || scope.value === row.dataset.scope)
+      && words.every(w => normalize(row.textContent).includes(w));
+    row.hidden = !ok;
+    if (!ok && current?.row === row) stopPlayback();
+    if(ok) count++;
+  }
+  $('count').textContent = count + ' из ' + rows.length;
+  $('none').hidden = !!count;
+  $('download').disabled = !count;
+  buttons.forEach(b => b.setAttribute('aria-pressed',String(b.dataset.view === group)));
+}
+buttons.forEach(b => b.onclick = () => {group = b.dataset.view;scope.value = '';filter()});
+$('reset').onclick = () => {group='all';scope.value='';search.value='';newOnly.checked=false;filter()};
+newOnly.onchange = filter;
+search.oninput = filter;
+scope.onchange = filter;
+document.querySelector('tbody').onclick = async e => {
+  const btn = e.target.closest('button.copy');
+  if (!btn) return;
+  const target = btn.previousElementSibling;
+  try {
+    await navigator.clipboard.writeText(target.textContent);
+    btn.textContent = 'Скопировано';
+  } catch {
+    const range = document.createRange();
+    range.selectNodeContents(target);
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    btn.textContent = 'Текст выделен · Ctrl+C';
+  }
+  clearTimeout(btn.timer);
+  btn.timer = setTimeout(()=>btn.textContent=btn.dataset.label,1800);
+};
+$('download').onclick = () => {
+  const csv = [['Игровое событие или раунд','Промт на русском языке','Файл MP3 и место подключения в коде']];
+  for (const row of rows.filter(r=>!r.hidden)) {
+    const text = sel=>row.querySelector(sel).textContent;
+    csv.push([text('.tag')+' · '+text('.event'),text('.prompt'),text('.path')+' — '+text('.where')]);
+  }
+  const lines=csv.map(row=>row.map(v=>'"'+v.replaceAll('"','""')+'"').join(';')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\ufeff',lines],{type:'text/csv;charset=utf-8'}));
+  a.download = 'iteam-lead-audio.csv';
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+};
+filter();
+</script>
+</body>
+</html>

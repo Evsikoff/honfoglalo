@@ -1,17 +1,19 @@
 import { h, fill } from './dom.js';
 import { roundWindow, invitation, portrait } from './round-window.js';
+import { playSfx } from './sounds.js';
 
 export const swarmTitle = 'Эффект роя';
 const title = `Раунд 4. ${swarmTitle}.`;
 const letters = 'АБВГ';
 
 export function mountSwarm(root, initial, { intro, voice, icon, act, link, topicTags, rules }) {
-  const opening = intro ? {} : null;
+  const opening = intro ? { audio: new Audio('swarm-intro.mp3') } : null;
   const shell = roundWindow(root, { title, icon, opening, onReady: showTask });
   const { frame, stage, caption, error } = shell;
   frame.classList.add('swarm-round');
   const lead = initial.members.find(m => m.id === initial.me).captain;
   let state, busy;
+  let peerDone = null, myAnswered = null, completeSounded = false;
   const notice = h('p', { class: 'swarm-notice', role: 'status' });
   const count = h('b');
   const list = h('div', { class: 'swarm-list' });
@@ -51,6 +53,7 @@ export function mountSwarm(root, initial, { intro, voice, icon, act, link, topic
 
   function choose(question, option) {
     if (busy) return;
+    playSfx('swarm-pick.mp3');
     act({ type: 'answer', question, option });
   }
 
@@ -76,11 +79,19 @@ export function mountSwarm(root, initial, { intro, voice, icon, act, link, topic
   function update() {
     const { task, members, need_members } = state;
     const done = members.filter(m => m.done).length;
+    const othersDone = members.filter(m => m.done && m.id !== state.me).length;
+    if (peerDone != null && othersDone !== peerDone) playSfx('peer-progress.mp3');
+    peerDone = othersDone;
     count.textContent = `Ответили ${done} из ${members.length}`;
     const scroll = list.scrollTop;
     fill(list, members.map(seat));
     list.scrollTop = scroll;
     const mine = task.questions.filter(answeredAll).length;
+    const completeNow = task.questions.length > 0 && mine === task.questions.length
+      && myAnswered != null && myAnswered < task.questions.length && !completeSounded;
+    if (completeNow) { completeSounded = true; playSfx('swarm-complete.mp3'); }
+    if (!completeNow && myAnswered != null && task.questions.length > 0 && mine === task.questions.length) completeSounded = true;
+    myAnswered = mine;
     notice.classList.toggle('important', !!need_members);
     if (need_members) notice.textContent = `Для завершения раунда нужно ещё ${need_members} чел. Пригласите их по секретной ссылке.`;
     else if (mine < task.questions.length) notice.textContent = 'Ответьте на все четыре вопроса. Ответ можно менять, пока не ответили все.';

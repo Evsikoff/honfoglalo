@@ -662,6 +662,9 @@ func (f *fakeTeamBackend) teamLogin(_ context.Context, device string) (teamUser,
 	return teamUser{ID: "user-" + device, CanPlay: !strings.HasPrefix(device, "noplay")}, nil
 }
 func (f *fakeTeamBackend) teamCatalog(context.Context) (*teamCatalog, error) { return f.cat, nil }
+func (f *fakeTeamBackend) miniGameBoard(context.Context, string) ([]miniGameScore, error) {
+	return []miniGameScore{}, nil
+}
 func (f *fakeTeamBackend) teamNumberSeconds(context.Context) (int64, error) {
 	if f.numberSeconds == 0 {
 		return defaultNumberSeconds, nil
@@ -721,7 +724,7 @@ func (f *fakeTeamBackend) teamLoad(_ context.Context, id string) (json.RawMessag
 	}
 	return nil, nil
 }
-func (f *fakeTeamBackend) teamBoard(context.Context) ([]teamBoardRow, error) {
+func (f *fakeTeamBackend) teamBoard(context.Context, bool) ([]teamBoardRow, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var rows []teamBoardRow
@@ -991,10 +994,11 @@ func TestTeamBoardGroups(t *testing.T) {
 	put("55555555-5555-4555-8555-555555555555", "Гамма", "", 20, 2)
 	put("66666666-6666-4666-8666-666666666666", "Гамма", "", 10, 1)
 
-	rows, err := a.team.board(context.Background(), "11111111-1111-4111-8111-111111111111", 20)
+	rankings, err := a.team.board(context.Background(), "11111111-1111-4111-8111-111111111111", 20)
 	if err != nil {
 		t.Fatal(err)
 	}
+	rows := rankings.Teams
 	if len(rows) != 5 {
 		t.Fatalf("групп: %d %+v", len(rows), rows)
 	}
@@ -1015,6 +1019,64 @@ func TestTeamBoardGroups(t *testing.T) {
 		if got.Place != i+1 || got.TeamName != w.name || got.Distance != w.distance || got.Games != w.games || got.Current != w.current {
 			t.Fatalf("место %d: %+v, ждали %+v", i+1, got, w)
 		}
+	}
+}
+
+func TestTeamBoardTotals(t *testing.T) {
+	a, be := newTeamTestApp()
+	now := time.Now()
+	a.team.now = func() time.Time { return now }
+	for i := 0; i < 20; i++ {
+		id := fmt.Sprintf("record-%d", i)
+		be.saved[id] = teamRecord{ID: id, TeamName: id, CreatedBy: "other", Distance: 100, Status: phaseFinished}
+	}
+	be.saved["a"] = teamRecord{ID: "a", TeamName: "Ёлки", CreatedBy: "lead", Distance: 60.1, Status: phaseFinished}
+	be.saved["b"] = teamRecord{ID: "b", TeamName: "  елки ", CreatedBy: "lead", Distance: 10, UpdatedAt: now}
+	be.saved["c"] = teamRecord{ID: "c", TeamName: "Ёлки", CreatedBy: "other", Distance: 30, Status: phaseFinished}
+	be.saved["d"] = teamRecord{ID: "d", TeamName: "Ёлки", CreatedBy: "lead", Distance: 80, UpdatedAt: now.Add(-teamBoardRecent)}
+	// Результат в памяти новее снимка b. Команда не входит в топ по рекорду.
+	a.team.games["b"] = &teamGame{ID: "b", TeamName: "елки", CreatedBy: "lead", Distance: 50.2, UpdatedAt: now}
+	code, data := do(t, a.routes(), "GET", "/api/team/leaderboard", "device-lead", "")
+	if code != 200 {
+		t.Fatal(code, data)
+	}
+	best, totals := data["teams"].([]any), data["totals"].([]any)
+	if len(best) != 20 || len(totals) != 20 || best[0].(map[string]any)["distance"] != 100.0 {
+		t.Fatalf("два независимых рейтинга: %v", data)
+	}
+	want := map[string]any{"place": 1.0, "team_name": "Ёлки", "distance": 110.3, "best_distance": 60.1, "games": 2.0}
+	if !reflect.DeepEqual(totals[0], want) {
+		t.Fatalf("лидер по сумме: %v, ждали %v", totals[0], want)
+	}
+}
+
+func TestTeamBoardAllPages(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		cursor := strings.TrimPrefix(q.Get("id"), "gt.")
+		var start int
+		if cursor != "" {
+			_, err := fmt.Sscanf(cursor, "%d", &start)
+			if err != nil || start < 50 || start > 200 {
+				t.Errorf("курсор: %v", q)
+				http.Error(w, "bad cursor", 400)
+				return
+			}
+		}
+		if q.Get("order") != "id.asc" || q.Has("offset") || q.Get("limit") != "50" {
+			t.Errorf("страница: %v", q)
+		}
+		var rows []teamBoardRow
+		for i := start + 1; i <= min(start+50, 201); i++ {
+			rows = append(rows, teamBoardRow{ID: fmt.Sprintf("%03d", i), TeamName: "Бета", CreatedBy: "lead", Distance: 1, Status: phaseFinished})
+		}
+		json.NewEncoder(w).Encode(rows)
+	}))
+	defer srv.Close()
+	s, _ := newSupabase(srv.URL, "key")
+	rankings, err := newTeamHub(teamSupabase{s}).board(context.Background(), "", 20)
+	if err != nil || len(rankings.Totals) != 1 || rankings.Totals[0].Distance != 201 || rankings.Totals[0].Games != 201 {
+		t.Fatalf("история длиннее 200 партий: %+v, ошибка %v", rankings, err)
 	}
 }
 

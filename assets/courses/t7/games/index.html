@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>T7 · Один микрофон — До старта</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="sheet">
+    <header>
+      <div class="brand"><span class="code">T7</span> Протокол эфира</div>
+      <div id="steps"></div>
+      <div class="controls">
+        <button id="restart" hidden>Сначала</button>
+        <button id="sound" aria-pressed="true"></button>
+      </div>
+    </header>
+    <main id="stage"></main>
+    <footer><span id="notice" role="status"></span><span class="drawing">ЛИСТ &nbsp; Т7 / 07</span></footer>
+  </div>
+  <dialog id="reset">
+    <h2>Начать заново?</h2>
+    <p>Очередь выступлений и баллы текущего созвона будут сброшены.</p>
+    <div class="actions"><button id="cancel">Продолжить</button><button id="confirm" class="primary">Начать заново</button></div>
+  </dialog>
+  <script src="mixer.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>

@@ -9,6 +9,8 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -142,23 +144,34 @@ func TestAskedAcrossTeams(t *testing.T) {
 func TestAskedPagesByMember(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		if q.Get("state->members") != `cs.[{"user_id":"user1"}]` || q.Has("team_key") || q.Get("order") != "id.asc" {
-			t.Errorf("фильтр истории: %v", q)
-		}
-		start, end := 1, 50
-		if q.Get("id") != "" {
-			if q.Get("id") != "gt.050" {
-				t.Errorf("продолжение истории: %v", q)
+		if q.Get("select") == "id" {
+			if q.Get("state->members") != `cs.[{"user_id":"user1"}]` || q.Has("team_key") || q.Get("order") != "id.asc" {
+				t.Errorf("фильтр истории: %v", q)
 			}
-			start, end = 51, 51
+			start, end := 1, 50
+			if q.Get("id") != "" {
+				if q.Get("id") != "gt.050" {
+					t.Errorf("продолжение истории: %v", q)
+				}
+				start, end = 51, 51
+			}
+			var rows []map[string]string
+			for i := start; i <= end; i++ {
+				rows = append(rows, map[string]string{"id": fmt.Sprintf("%03d", i)})
+			}
+			json.NewEncoder(w).Encode(rows)
+			return
 		}
-		var games []teamGame
-		for i := start; i <= end; i++ {
-			games = append(games, teamGame{ID: fmt.Sprintf("%03d", i), Round: 1, Rounds: []*teamRound{
-				{Questions: []teamQuestion{{ID: int64(i)}}},
-			}})
+		id := strings.TrimPrefix(q.Get("id"), "eq.")
+		if !strings.HasPrefix(q.Get("id"), "eq.") {
+			t.Errorf("запрос партии: %v", q)
 		}
-		json.NewEncoder(w).Encode(games)
+		n, _ := strconv.Atoi(id)
+		json.NewEncoder(w).Encode([]teamGame{{
+			ID: id, Round: 1, Rounds: []*teamRound{
+				{Questions: []teamQuestion{{ID: int64(n)}}},
+			},
+		}})
 	}))
 	defer srv.Close()
 	s, _ := newSupabase(srv.URL, "key")

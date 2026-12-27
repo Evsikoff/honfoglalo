@@ -1,0 +1,22 @@
+port: 7880
+bind_addresses: ["127.0.0.1"]
+rtc:
+  # NODE_IP в Compose задаёт публичный IPv4 машины.
+  use_external_ip: false
+  tcp_port: 7881
+  udp_port: 7882
+room:
+  auto_create: true
+token_revocation:
+  enabled: true
+turn:
+  enabled: true
+  # LIVEKIT_TURN_DOMAIN в Compose. Клиент получает turns:<домен>:443.
+  # Traefik завершает TLS и передаёт адрес клиента через PROXY v2.
+  external_tls: true
+  tls_port: 5349
+  proxy_protocol: true
+  proxy_protocol_trusted_cidrs: ["127.0.0.1/32"]
+  udp_port: 3478
+  relay_range_start: 30000
+  relay_range_end: 30999

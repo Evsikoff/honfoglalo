@@ -1,4 +1,5 @@
 import { h, fill } from './dom.js';
+import { playSfx } from './sounds.js';
 
 const introMs = 5000;
 const animals = [...'🐸🦊🐼🐵🐙🦁🐨🐯🐰🐱🐶🐹🐷🦄🐲🐔🦉🐧🦖🐳🐝🦀🐮🦝'];
@@ -15,6 +16,7 @@ export function invitation(link) {
   const copy = h('button', { onclick: async () => {
     try {
       await navigator.clipboard.writeText(link);
+      playSfx('link-copied.mp3');
       copy.textContent = 'Скопировано!';
     } catch {
       input.select();

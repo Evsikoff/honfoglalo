@@ -95,7 +95,7 @@ func (s *supabase) listQuestions(ctx context.Context) ([]questionRow, error) {
 	last := int64(0)
 	for {
 		var page []questionRow
-		if err := s.selectRows(ctx, fmt.Sprintf("editor_questions?%s&id=gt.%d&order=id.asc&limit=500", questionColumns, last), &page); err != nil {
+		if err := s.selectRows(ctx, fmt.Sprintf("editor_questions?%s&id=gt.%d&order=id.asc&limit=%d", questionColumns, last, maxQuestionPage), &page); err != nil {
 			return nil, err
 		}
 		if len(page) == 0 {

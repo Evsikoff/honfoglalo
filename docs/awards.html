@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Коллекция вымпелов · iTeam Lead</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:clamp(6px,2vw,28px);background:#008080;color:#121936;font:15px/1.35 Tahoma,Arial,sans-serif}
+main,dialog,button{background:#c0c0c0;padding:5px;border:0;box-shadow:inset 1px 1px white,inset -1px -1px #000,inset 2px 2px #dfdfdf,inset -2px -2px #808080,3px 4px #004c4c}
+main{max-width:1260px;margin:auto}
+header{display:flex;align-items:center;gap:10px;padding:7px 10px;color:white;background:linear-gradient(90deg,navy,#1084d0)}
+h1,h2,p{margin:0}
+h1{font-size:17px}
+header span{margin-left:auto;font-size:13px;font-weight:bold}
+header svg{width:24px}
+section{margin:8px 4px;box-shadow:inset 1px 1px #808080,inset -1px -1px white,inset 2px 2px #101030;padding:3px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:1px;background:#d6dbe2}
+article{text-align:center;background:#fafbff;padding:17px 12px 21px;cursor:pointer;position:relative}
+article:is(:hover,:focus-visible){background:#e2eeff;outline:1px dotted navy;outline-offset:-5px}
+article svg,dialog svg{display:block;width:120px;height:auto;margin:0 auto 13px;filter:drop-shadow(3px 4px 0 #111b3722)}
+article:nth-child(n+5):nth-child(-n+7){background-color:#fffaf6}
+article:nth-child(n+8){background-color:#f5fcf9}
+article:hover{box-shadow:inset 0 0 0 2px navy}
+h2{font-size:clamp(16px,1.42vw,19px);letter-spacing:-.03em;line-height:1.16;color:#090f28}
+article p{font-size:14px;max-width:215px;margin:9px auto 0;color:#3a4659;text-wrap:pretty}
+footer{display:flex;flex-wrap:wrap;gap:4px;padding:0 4px 4px;color:#121212}
+footer span{padding:6px 10px;display:flex;gap:7px;align-items:center;box-shadow:inset -1px -1px #fff,inset 1px 1px #808080;font-size:13px}
+footer span:last-child{flex:auto}
+i{width:12px;height:12px;box-shadow:inset 1px 1px #111,inset -1px -1px #fff}
+dialog{max-width:min(440px,93vw);color:inherit}
+dialog::backdrop{background:#08133380}
+dialog svg{width:174px}
+dialog div{padding:20px;text-align:center;margin:8px 4px;background:white;box-shadow:inset 1px 1px #222,inset -1px -1px white}
+dialog p{margin:10px 0 0;text-wrap:pretty}
+dialog footer{justify-content:center;gap:10px}
+button{color:black;font:inherit;min-width:100px;padding:6px 16px;box-shadow:inset 1px 1px white,inset -1px -1px #000,inset 2px 2px #dfdfdf,inset -2px -2px #808080;cursor:pointer}
+button:active{box-shadow:inset 2px 2px #808080}
+@media(max-width:980px){section{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:620px){section{grid-template-columns:repeat(2,minmax(0,1fr))}article{padding:12px 7px}article svg{width:98px}header span{display:none}article p{font-size:13px}}
+@media(max-width:345px){section{grid-template-columns:1fr}}
+</style>
+<main>
+<header><svg viewBox="0 0 24 22" aria-hidden="true"><path fill="#ffe057" d="M1 1h22v3H1zM4 5h16v12l-8 5-8-5z"/><path fill="navy" d="m12 6 2 4h4l-3 3 1 4-4-2-4 2 1-4-3-3h4z"/></svg><h1>iTeam Lead · Коллекция вымпелов</h1><span>10 наград</span></header>
+<section aria-label="Награды"></section>
+<footer><span><i style="background:#1059c8"></i>Приглашения</span><span><i style="background:#c12537"></i>Победы</span><span><i style="background:#008063"></i>Обучение</span><span>Нажмите на вымпел, чтобы увидеть условия и скачать SVG.</span></footer>
+</main>
+<dialog aria-labelledby="award-name">
+<header><b>Условия получения</b></header>
+<div><figure></figure><h2 id="award-name"></h2><p></p></div>
+<footer><button id="save">Скачать SVG</button><button id="close">Закрыть</button></footer>
+</dialog>
+<script>
+// Эмблемы нарисованы на сетке 48 × 60. Каждый вымпел можно сохранить отдельно.
+const ink='#111536', white='#fffef1', gold='#ffbd18', light='#fff38a', bronze='#bd5a13';
+const path=(fill,d,stroke='',w=1)=>'<path fill="'+fill+'" d="'+d+'"'+(stroke?' stroke="'+stroke+'" stroke-width="'+w+'"':'')+'/>';
+const shape=(fill,d)=>path(fill,d,ink,1.6);
+const box=(x,y,w,h,c)=>'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" fill="'+c+'"/>';
+const group=(x,y,s,art)=>'<g transform="translate('+x+' '+y+') scale('+s+')">'+art+'</g>';
+const glint=(x,y)=>group(x,y,1,path(white,'M-3 0L-1-1 0-3 1-1 3 0 1 1 0 3-1 1Z'));
+const star='M0-5 1.6-1.6 5-1.4 2.4 1 3.2 4.5 0 2.7-3.2 4.5-2.4 1-5-1.4-1.6-1.6Z';
+const colors=[
+ ['#071c67','#1246ae','#2172e9','#76c5ff'],
+ ['#6b1027','#b51a36','#e73b39','#ff9d67'],
+ ['#003e46','#00765c','#00a77b','#60f4c1']
+];
+function pennant(name,series,tier,art){
+ const [shade,base,face,high]=colors[series];
+ const edge='M5 10H43V46L24 59 5 46Z';
+ const body=shape(gold,'M6 9 23 1H25L42 9H37L24 4 11 9Z')+
+   shape(gold,edge)+path(light,'M6 11H8V45L24 56V58L6 46Z')+
+   path(bronze,'M41 11H42V46L24 58V56L41 45Z')+
+   path(shade,'M8 10H40V45L24 55 8 45Z')+path(base,'M9 13H39V44L24 53 9 44Z')+
+   path(face,'M10 15H38V39L24 48 10 39Z')+
+   path(base,'M10 15H15L12 39 10 38ZM38 15H33L36 39 38 38Z')+
+   path(high,'M10 15H12V33H11ZM36 15H38L37 33Z')+
+   path('none','M7 17V45L24 56 41 45V17',bronze,.65).replace('<path','<path stroke-dasharray="1 1"')+
+   shape(gold,'M2 7H46V11H2Z')+box(2,8,44,1,light)+box(3,10,42,1,bronze)+
+   [3,45].map(x=>group(x,9,1,shape(gold,'M-2-2H2V2H-2Z')+box(-2,-2,3,2,light)+box(0,1,2,1,bronze))).join('')+
+   [9,20,31].map(x=>box(x,6,8,8,ink)+box(x+1,7,6,6,base)+box(x+1,7,6,2,high)+box(x+1,10,6,2,face)).join('')+
+   art+Array.from({length:tier},(_,i)=>group(24+(i-(tier-1)/2)*6,46,.52,path(light,star,shade,1.4))).join('');
+ return '<svg xmlns="http://www.w3.org/2000/svg" width="192" height="240" viewBox="0 0 48 60" shape-rendering="crispEdges" stroke-linejoin="round" role="img"><title>'+name+'</title>'+body+'</svg>';
+}
+const envelope=shape('#d5eaff','M10 21H36V38H10Z')+
+ path(white,'M11 22H35L23 32Z')+path('none','M10 38 20 29M36 38 26 29M10 22 23 32 36 22',ink,1.3)+
+ shape('#31db75','M30 16H36V20H40V26H36V30H30V26H26V20H30Z')+
+ path('#cbff91','M31 17H35V18H32V22H27V21H31Z')+glint(14,17);
+const person=(x,y,shirt,hair)=> group(x,y,1,
+ shape(shirt,'M-7 12V8L-4 5H4L7 8V12Z')+
+ shape('#ffc080','M-4-3H4V3L2 6H-2L-4 3Z')+
+ path(hair,'M-5-1V-4H-3V-5H3V-4H5V0H3V-2H0V-1Z')+
+ box(-2.5,1,1.3,1.6,ink)+box(1.2,1,1.3,1.6,ink)+box(-5,8,2,3,white));
+const quorum=person(24,22,'#bb8bff',bronze)+person(15,26,gold,'#592815')+person(33,26,'#2fd694','#fff17a')+person(24,30,'#ff663d','#34203e')+glint(12,18)+glint(36,18);
+const hand=shape('#ffb122','M16 33V21H20V17H24V15H28V18H32V21H36V33L30 40H21L11 30 12 27H15L19 30V33Z')+
+ path('#ffe15a','M17 31V22H19V29H21V18H23V28H25V16H27V28H29V19H31V29H33V22H35V31L28 37H22L13 29H15L19 33Z')+
+ path('none','M20 21V27M24 17V26M28 18V26M32 21V28M19 30L23 34 27 30H31',bronze,1.3)+
+ path(light,'M18 29H19V31H18ZM21 19H22V24H21ZM25 17H26V23H25ZM29 20H30V24H29Z')+glint(12,20)+glint(38,17);
+const horn=shape('#f4882d','M16 29H23L26 40H19Z')+box(20,33,2,5,light)+
+ shape(white,'M14 24H21L33 17 36 36 22 32H14Z')+path('#94bbef','M22 29L34 30 35 35 22 31Z')+
+ shape('#f24a33','M10 25H21V33H10Z')+box(12,26,8,2,'#ffb84f')+
+ shape(gold,'M30 17 34 16 37 36 33 37Z')+path(light,'M31 18H33L35 33H34Z')+
+ path(light,'M37 20L40 16 42 18 38 22ZM38 25L43 24V27H38ZM39 30L43 32 42 34 38 31Z')+glint(16,18);
+const flag=shape('#c8ebff','M12 37H15V35H20V36H25V34H30V36H35V38H37V40H11Z')+
+ shape(gold,'M16 16H19V38H16Z')+shape(white,'M19 18H26V20H32V18H37V30H32V32H26V30H19Z')+
+ path(ink,'M19 18H23V22H19ZM23 22L27 24V28L23 26ZM19 26H23V30H19ZM27 20H32V24H27ZM32 24L37 22V26L32 28ZM27 28H32V32H27Z')+glint(12,21)+glint(31,37);
+const wing=shape(white,'M6 22H18V34H14V32H11V29H8V26H6Z')+path('#79c5ff','M8 25H16V27H10V26H8ZM11 29H18V31H13V30H11Z');
+const five=path(ink,'M20 22H28V25H23V27H27L29 29V34L27 36H19V33H26V30H20Z');
+const victory=wing+'<g transform="translate(48) scale(-1 1)">'+wing+'</g>'+
+ group(24,29,2.95,path('#e47e13',star,ink,.68))+group(24,28,2.48,path('#ffe24a',star))+five+glint(12,17)+glint(36,17);
+const cup=path('none','M17 21H10V26L14 30H19M31 21H38V26L34 30H29',ink,5)+
+ path('none','M17 21H10V26L14 30H19M31 21H38V26L34 30H29',gold,2.5)+
+ shape(gold,'M15 17H33V28L28 33H26V36H30V39H18V36H22V33H20L15 28Z')+
+ path('#e47915','M30 19H32V28L27 32H24L30 27Z')+box(17,19,2,8,light)+box(16,18,16,2,light)+
+ shape('#1d2c61','M16 38H32V41H16Z')+box(21,39,6,1,gold)+path(ink,'M22 21H27V23H23V25H27V30H21V22H22ZM23 27V28H25V27Z').replace('<path','<path fill-rule="evenodd"')+
+ glint(11,16)+glint(36,15)+glint(34,34);
+const book=shape('#5389df','M9 22H39V39H28L26 41H22L20 39H9Z')+
+ shape(white,'M11 19H18L24 22 30 19H37V36H29L24 38 19 36H11Z')+
+ path('#a4b9d1','M13 23H19V25H13ZM13 27H21V29H13ZM13 31H19V33H13ZM23 22H25V37H23Z')+
+ path('none','M21 27 27 32 39 18',ink,6)+path('none','M21 27 27 32 39 18','#8eeb32',3.3)+glint(15,16);
+const volume=(x,y,c)=>group(x,y,1,shape(c,'M2 0H25V6H2L0 4V2Z')+box(5,1.4,19,3.2,white)+box(5,3.4,18,1,'#a8b7cc')+box(1.5,2,2,2,light));
+const books=volume(10,34,'#eb4341')+volume(13,28,'#4081fd')+volume(11,22,gold)+
+ shape('#ffdf44','M20 16H31V30L25 33 19 30V16Z')+group(6,1,.8,five)+
+ path(ink,'M33 14H37V18H41V22H37V26H33V22H29V18H33Z')+path(white,'M34 15H36V19H40V21H36V25H34V21H30V19H34Z')+glint(14,17);
+const cap=shape('#244191','M14 24H34V32L24 36 14 32Z')+
+ shape('#4f75f4','M6 23 24 15 42 23 24 31Z')+
+ path('#98ccff','M9 23 24 16 32 20 24 18 12 24Z')+
+ path('none','M24 22L37 25V32',gold,1.7)+box(22,21,4,3,light)+shape(gold,'M36 31H38L40 37H34Z')+
+ shape(white,'M12 36L29 32 32 38 15 42Z')+path('#dab272','M14 39L31 35 31 37 15 41Z')+
+ path('#f53633','M19 35L23 34 25 40 21 41Z')+glint(12,17)+glint(35,16);
+const awards=[
+ ['contact',0,1,envelope,'Есть контакт!','Первый человек открыл вашу секретную ссылку.','Достаточно одного перехода по ссылке на вашу партию. Учитываются и новые, и уже знакомые с игрой пользователи.'],
+ ['quorum',0,2,quorum,'Кворум собран','К вам в одну партию присоединились трое коллег. Можно играть!','Соберите в одной партии минимум четырёх участников, включая себя. Открытия ссылки без вступления в команду не засчитываются.'],
+ ['high-five',0,3,hand,'Дай пять!','По вашим ссылкам в игру зашли пять разных человек.','Пригласите пять разных пользователей. Можно собрать их в разных партиях. Повторный переход одного человека счётчик не увеличивает.'],
+ ['word-of-mouth',0,4,horn,'Сарафанное радио','По вашим приглашениям в игру зашли десять разных человек.','Пригласите десять разных пользователей за любое число партий. Даже если ссылку переслали, приглашение засчитывается создателю партии.'],
+ ['first-round',1,1,flag,'Первый пошёл!','Ваша команда впервые выиграла раунд.','Выиграйте любой раунд в роли тимлида. Важен успешный результат раунда, независимо от заработанных метров.'],
+ ['five-rounds',1,2,victory,'Победная пятёрка','Вы привели команду к победе в пяти раундах.','Выиграйте пять раундов в роли тимлида. Победы суммируются по всем вашим партиям и могут идти с перерывами.'],
+ ['clean-release',1,3,cup,'Чистый релиз','Шесть раундов в одной партии. Шесть побед!','Завершите партию в роли тимлида с результатом 6 из 6. Победы в разных партиях для этого вымпела не складываются.'],
+ ['practice',2,1,book,'Сразу в дело','Вы прошли первый курс и победили в его мини-игре.','Завершите любой курс и выиграйте связанную с ним мини-игру. Подойдут и «Теория», и «Разбор полётов».'],
+ ['five-courses',2,2,books,'Пять с плюсом','Вы прошли пять разных курсов и победили во всех пяти мини-играх.','Завершите пять разных курсов и выиграйте мини-игру каждого из них. Повторы одного курса считаются один раз.'],
+ ['master',2,3,cap,'Магистр iTeam Lead','Вы прошли все 11 курсов и победили в каждой мини-игре.','Завершите всю программу и выиграйте каждую из 11 мини-игр. Число попыток не ограничено. Тренировочные победы не учитываются.']
+];
+const modal=document.querySelector('dialog');
+for(const [id,series,tier,art,name,desc,rule] of awards){
+ const svg=pennant(name,series,tier,art);
+ const card=document.createElement('article');
+ card.tabIndex=0;
+ card.setAttribute('role','button');
+ card.setAttribute('aria-haspopup','dialog');
+ card.innerHTML=svg+'<h2>'+name+'</h2><p>'+desc+'</p>';
+ card.onclick=()=>{
+  modal.querySelector('figure').innerHTML=svg;
+  modal.querySelector('h2').textContent=name;
+  modal.querySelector('p').textContent=rule;
+  document.getElementById('save').onclick=()=>{
+   const a=document.createElement('a');
+   a.href='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
+   a.download=id+'.svg';a.click();
+  };
+  modal.showModal();
+ };
+ card.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();card.click()}};
+ document.querySelector('section').append(card);
+}
+document.getElementById('close').onclick=()=>modal.close();
+</script>
+</html>

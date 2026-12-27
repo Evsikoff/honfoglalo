@@ -1,4 +1,5 @@
 import { h } from './dom.js';
+import { playSfx } from './sounds.js';
 
 async function loadLiveKit() {
   await import('./livekit/livekit-client.umd.js');
@@ -14,6 +15,17 @@ export function teamVoice(api, id, loadClient = loadLiveKit) {
   const panel = h('div', { class: 'voice', role: 'group', 'aria-label': 'Голосовой чат' }, status, retry, mic, listen);
   const tracks = new Map();
   let session, room, ready, listening = true, pending, micError, message;
+  let lost = false;
+  function markLost() {
+    if (lost) return;
+    lost = true;
+    playSfx('connection-lost.mp3');
+  }
+  function markBack() {
+    if (!lost) return;
+    lost = false;
+    playSfx('connection-back.mp3');
+  }
 
   function update() {
     const speaking = room?.activeSpeakers || [];
@@ -59,12 +71,14 @@ export function teamVoice(api, id, loadClient = loadLiveKit) {
     if (!ready) return;
     if (listening && room.canPlaybackAudio) {
       listening = false;
+      playSfx('voice-off.mp3');
       for (const track of tracks.keys()) {
         detach(track);
         tracks.set(track, null);
       }
     } else {
       listening = true;
+      playSfx('voice-on.mp3');
       for (const [track, el] of tracks) if (!el) attach(track);
       room.startAudio().catch(() => {});
     }
@@ -83,8 +97,10 @@ export function teamVoice(api, id, loadClient = loadLiveKit) {
     update();
     try {
       const me = current.localParticipant;
-      const publication = await me.setMicrophoneEnabled(!me.isMicrophoneEnabled);
+      const enabling = !me.isMicrophoneEnabled;
+      const publication = await me.setMicrophoneEnabled(enabling);
       if (current !== room) publication?.track?.stop();
+      else playSfx(enabling ? 'voice-on.mp3' : 'voice-off.mp3');
     } catch (e) {
       if (current === room) micError = micFailure(e);
     } finally {
@@ -129,6 +145,7 @@ export function teamVoice(api, id, loadClient = loadLiveKit) {
     leave();
     message = 'Нет связи с голосовым чатом';
     retry.hidden = false;
+    markLost();
     update();
   }
 
@@ -170,10 +187,12 @@ export function teamVoice(api, id, loadClient = loadLiveKit) {
         E.AudioPlaybackStatusChanged, E.TrackMuted, E.TrackUnmuted, E.LocalTrackUnpublished]) on(event, update);
       on(E.Reconnecting, () => {
         message = 'Восстанавливаем голосовую связь…';
+        markLost();
         update();
       });
       on(E.Reconnected, () => {
         message = '';
+        markBack();
         update();
       });
       on(E.Disconnected, () => failed(key));
@@ -181,6 +200,7 @@ export function teamVoice(api, id, loadClient = loadLiveKit) {
       if (current !== room) return await current.disconnect();
       ready = true;
       message = '';
+      markBack();
       update();
     } catch {
       failed(key);

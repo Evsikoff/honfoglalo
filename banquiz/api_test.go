@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,9 +15,10 @@ import (
 
 // fakeDB записывает вызовы и отвечает заготовками.
 type fakeDB struct {
-	mu    sync.Mutex
-	calls []call
-	reply func(fn string, args map[string]any) (json.RawMessage, error)
+	mu     sync.Mutex
+	calls  []call
+	reply  func(fn string, args map[string]any) (json.RawMessage, error)
+	config map[string]string
 }
 
 type call struct {
@@ -35,6 +37,15 @@ func (f *fakeDB) rpc(_ context.Context, fn string, args any) (json.RawMessage, e
 	return f.reply(fn, m)
 }
 
+func (f *fakeDB) configValue(_ context.Context, key string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if v, ok := f.config[key]; ok {
+		return v, nil
+	}
+	return "", errors.New("настройка не найдена")
+}
+
 func (f *fakeDB) last(t *testing.T) call {
 	t.Helper()
 	if len(f.calls) == 0 {
@@ -46,7 +57,7 @@ func (f *fakeDB) last(t *testing.T) call {
 func newTestApp(reply func(string, map[string]any) (json.RawMessage, error)) (*app, *fakeDB) {
 	db := &fakeDB{reply: reply}
 	web := fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>banquiz</title>")}}
-	return &app{db: db, static: http.FileServer(http.FS(web))}, db
+	return &app{db: db, config: db, static: http.FileServer(http.FS(web))}, db
 }
 
 func do(t *testing.T, h http.Handler, method, path, device, body string) (int, map[string]any) {
@@ -81,6 +92,30 @@ func TestLogin(t *testing.T) {
 	for _, body := range []string{`{}`, `{"device_id":"короткий"}`, `{"device_id":"a b c d e f g h"}`, `не json`} {
 		if code, _ := do(t, h, "POST", "/api/login", "", body); code != 400 {
 			t.Errorf("%s: ждали 400, получили %d", body, code)
+		}
+	}
+}
+
+func TestLoginViaTeamLink(t *testing.T) {
+	const game = "11111111-1111-4111-8111-111111111111"
+	const body = `{"device_id":"` + dev + `","link_game_id":"` + game + `","inviter_id":"fake","was_new":true}`
+	for _, failure := range []string{"", "PGRST202", "P0002"} {
+		a, db := newTestApp(func(fn string, args map[string]any) (json.RawMessage, error) {
+			if fn == "login_via_team_link" && failure != "" {
+				return nil, &dbError{Code: failure}
+			}
+			return json.RawMessage(`[{"user_id":"guest","user_privileges":[{"code":"play"}],"balance":0}]`), nil
+		})
+		code, out := do(t, a.routes(), "POST", "/api/login", "", body)
+		if code != 200 || out["user_id"] != "guest" || len(db.calls) == 0 {
+			t.Fatalf("вход по приглашению: %d %v", code, out)
+		}
+		first := db.calls[0]
+		if first.fn != "login_via_team_link" || len(first.args) != 2 || first.args["p_device_id"] != dev || first.args["p_game_id"] != game {
+			t.Fatalf("аргументы приглашения: %+v", first)
+		}
+		if failure == "" && len(db.calls) != 1 || failure != "" && db.last(t).fn != "user_auto_login" {
+			t.Fatalf("вызовы при ошибке %q: %+v", failure, db.calls)
 		}
 	}
 }

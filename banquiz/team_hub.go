@@ -9,6 +9,7 @@ package main
 // партия не изменится. Пока запрос ждёт или был меньше teamOnlineWindow назад, игрок «в игре».
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -69,7 +70,8 @@ type teamBackend interface {
 	teamAsked(ctx context.Context, userID string) (map[int64]bool, error)
 	teamSave(ctx context.Context, rec teamRecord) error
 	teamLoad(ctx context.Context, id string) (json.RawMessage, error) // nil — такой партии нет
-	teamBoard(ctx context.Context) ([]teamBoardRow, error)
+	teamBoard(ctx context.Context, allGames bool) ([]teamBoardRow, error)
+	miniGameBoard(ctx context.Context, viewer string) ([]miniGameScore, error)
 }
 
 var (
@@ -545,17 +547,31 @@ type teamBoardEntry struct {
 	Games     int     `json:"games"`
 }
 
+type teamTotalEntry struct {
+	Place        int     `json:"place"`
+	TeamName     string  `json:"team_name"`
+	Distance     float64 `json:"distance"`
+	BestDistance float64 `json:"best_distance"`
+	Games        int     `json:"games"`
+}
+
+type teamRankings struct {
+	Teams  []teamBoardEntry `json:"teams"`
+	Totals []teamTotalEntry `json:"totals,omitempty"`
+}
+
 // board — как далеко докатили ком команды: законченные партии и недавние незаконченные.
 // Своя партия есть в ответе всегда, даже если она ниже первых limit мест.
-func (h *teamHub) board(ctx context.Context, current string, limit int) ([]teamBoardEntry, error) {
+func (h *teamHub) board(ctx context.Context, current string, limit int) (teamRankings, error) {
+	lobby := current == ""
 	rows := map[string]teamBoardRow{}
 	if !h.storeOff.Load() {
-		dbRows, err := h.backend.teamBoard(ctx)
+		dbRows, err := h.backend.teamBoard(ctx, lobby)
 		switch {
 		case errors.Is(err, errTeamStoreMissing):
 			h.noStore()
 		case err != nil:
-			return nil, err
+			return teamRankings{}, err
 		}
 		for _, r := range dbRows {
 			rows[r.ID] = r
@@ -569,6 +585,7 @@ func (h *teamHub) board(ctx context.Context, current string, limit int) ([]teamB
 	now := h.now()
 	type boardGroup struct {
 		best    teamBoardRow
+		total   float64
 		games   int
 		current bool
 	}
@@ -588,6 +605,7 @@ func (h *teamHub) board(ctx context.Context, current string, limit int) ([]teamB
 			g.best = r
 		}
 		g.games++
+		g.total = round1(g.total + r.Distance)
 		if r.ID == current {
 			g.current = true
 		}
@@ -601,17 +619,30 @@ func (h *teamHub) board(ctx context.Context, current string, limit int) ([]teamB
 		}
 		return 0
 	})
-	out := []teamBoardEntry{}
+	out := teamRankings{Teams: []teamBoardEntry{}}
 	for i, g := range list {
 		if i >= limit && !g.current {
 			continue
 		}
 		r := g.best
-		out = append(out, teamBoardEntry{
+		out.Teams = append(out.Teams, teamBoardEntry{
 			Place: i + 1, TeamName: r.TeamName, Distance: r.Distance, Members: r.MembersCount,
 			RoundsWon: r.RoundsWon, Round: r.Round, Finished: r.Status == phaseFinished,
 			Current: g.current, Games: g.games,
 		})
+	}
+	if lobby {
+		// Сортируем все команды до отсечения топа. При равной сумме
+		// сохраняем порядок первого рейтинга (сначала лучший рекорд).
+		slices.SortStableFunc(list, func(a, b *boardGroup) int {
+			return cmp.Compare(b.total, a.total)
+		})
+		for i, g := range list[:min(len(list), limit)] {
+			out.Totals = append(out.Totals, teamTotalEntry{
+				Place: i + 1, TeamName: g.best.TeamName, Distance: g.total,
+				BestDistance: g.best.Distance, Games: g.games,
+			})
+		}
 	}
 	return out, nil
 }

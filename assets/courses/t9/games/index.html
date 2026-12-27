@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>T9 · Четвёртый цех</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div class="brand">
+      <span class="tag">T9 · Узкое горлышко</span>
+      <h1>Четвёртый цех</h1>
+    </div>
+    <div class="hud">
+      <div class="hud-item"><span>У блокера</span><b id="hud-help">0 / 3</b></div>
+      <div class="hud-item"><span>Отсечено</span><b id="hud-out">0 / 3</b></div>
+      <button id="sound" class="btn-sound" type="button" aria-pressed="true">Звук: вкл</button>
+    </div>
+  </header>
+  <main id="stage"></main>
+  <footer class="hintbar" id="hintbar"></footer>
+</div>
+<div id="sr" class="sr-only" role="status" aria-live="assertive"></div>
+<script src="game.js"></script>
+</body>
+</html>

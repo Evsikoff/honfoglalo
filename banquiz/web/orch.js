@@ -1,17 +1,19 @@
 import { h, fill } from './dom.js';
 import { roundWindow, invitation, portrait } from './round-window.js';
+import { playSfx } from './sounds.js';
 
 export const orchTitle = 'Оркестрация';
 const title = `Раунд 5. ${orchTitle}.`;
 const letters = 'АБВГ';
 
 export function mountOrch(root, initial, { intro, voice, icon, act, link, topicTags, rules }) {
-  const opening = intro ? {} : null;
+  const opening = intro ? { audio: new Audio('orch-intro.mp3') } : null;
   const shell = roundWindow(root, { title, icon, opening, onReady: showTask });
   const { frame, stage, caption, error } = shell;
   frame.classList.add('orch-round');
   const lead = initial.members.find(m => m.id === initial.me).captain;
   let state, busy;
+  let peerDoneSets = null, hadTask = null, prevPending = null, completeSounded = false;
   const notice = h('p', { class: 'orch-notice', role: 'status' });
   const count = h('b');
   const list = h('div', { class: 'orch-list' });
@@ -61,6 +63,7 @@ export function mountOrch(root, initial, { intro, voice, icon, act, link, topicT
 
   function pick(set, option) {
     if (busy) return;
+    playSfx('orch-pick.mp3');
     act({ type: 'pick', set, option });
   }
 
@@ -87,6 +90,9 @@ export function mountOrch(root, initial, { intro, voice, icon, act, link, topicT
     const task = state.task;
     const sets = mySets(task);
     const questions = task.questions || [];
+    const hasTask = questions.length > 0 || sets.length > 0;
+    if (hadTask === false && hasTask) playSfx('role-arrived.mp3');
+    hadTask = hasTask;
     captionEl.textContent = captionOf(task);
     const body = [];
     if (questions.length) {
@@ -132,6 +138,14 @@ export function mountOrch(root, initial, { intro, voice, icon, act, link, topicT
     list.scrollTop = scroll;
     const mine = mySets(task);
     const pending = mine.filter(s => s.picked == null).length;
+    const othersDoneSets = (task.sets || []).filter(s => s.done && s.owner !== state.me).length;
+    if (peerDoneSets != null && othersDoneSets !== peerDoneSets) playSfx('peer-progress.mp3');
+    peerDoneSets = othersDoneSets;
+    const completeNow = mine.length > 0 && pending === 0 && !completeSounded
+      && prevPending != null && prevPending > 0;
+    if (completeNow) { completeSounded = true; playSfx('orch-complete.mp3'); }
+    if (mine.length > 0 && pending === 0) completeSounded = true;
+    prevPending = pending;
     notice.classList.toggle('important', !!need_members);
     if (need_members) notice.textContent = `Для завершения раунда нужно ещё ${need_members} чел. Пригласите их по секретной ссылке.`;
     else if (mine.length && pending) notice.textContent = 'Выберите правильный вариант в каждом своём наборе. Выбор можно менять, пока не выбрано во всех наборах.';

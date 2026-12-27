@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 180" width="30" height="180">
+  <defs>
+    <linearGradient id="blue" x2="1" y2="1">
+      <stop stop-color="#183062"/><stop offset=".45" stop-color="#256797"/><stop offset="1" stop-color="#122044"/>
+    </linearGradient>
+    <linearGradient id="brass">
+      <stop stop-color="#8f5221"/><stop offset=".5" stop-color="#ffe396"/><stop offset="1" stop-color="#ae752d"/>
+    </linearGradient>
+    <g id="vine" stroke="#151516" stroke-width="1.6" stroke-linejoin="round">
+      <path fill="#188589" d="M2 14 15 0 28 14 15 38Z"/>
+      <path fill="none" d="m2 32 26 12M2 71l26-17"/>
+      <path fill="url(#brass)" d="M16 83Q25 72 12 53C1 37 6 22 17 22Q29 23 23 35Q17 41 16 32C9 42 39 61 16 83Z"/>
+      <path fill="#489275" d="M12 71Q1 67 5 51Q15 60 12 71"/>
+      <path fill="#c52632" d="M15 5 22 14 15 22 8 14Z"/>
+    </g>
+  </defs>
+  <path fill="url(#blue)" stroke="#1b1511" stroke-width="5" d="M0-3H30V183H0Z"/>
+  <use href="#vine"/><use href="#vine" transform="translate(30 180) rotate(180)"/>
+  <g stroke="#191413" stroke-width="2">
+    <circle cx="15" cy="90" r="14" fill="url(#brass)"/>
+    <path fill="#a82125" d="M10 85a5 5 0 1 1 10 0 5 5 0 1 1 0 10 5 5 0 1 1-10 0 5 5 0 1 1 0-10Z"/>
+    <circle cx="15" cy="90" r="4" fill="#ffd978"/>
+  </g>
+</svg>

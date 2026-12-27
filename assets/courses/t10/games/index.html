@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>T10 · Резерв на блюдце</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg class="defs" aria-hidden="true" width="0" height="0" focusable="false">
+  <defs>
+    <linearGradient id="petal" x2="0.35" y2="1">
+      <stop stop-color="#0d3384"/><stop offset="0.58" stop-color="#3774bb"/><stop offset="1" stop-color="#c5dbed"/>
+    </linearGradient>
+    <linearGradient id="china">
+      <stop stop-color="#a9c4e6"/><stop offset="0.36" stop-color="#ffffff"/><stop offset="0.65" stop-color="#f8fcff"/><stop offset="1" stop-color="#b3d0f0"/>
+    </linearGradient>
+  </defs>
+</svg>
+<div id="app">
+  <header class="topbar">
+    <div class="brand">
+      <span class="tag">T10 · Быстрые победы</span>
+      <h1>Резерв на блюдце</h1>
+    </div>
+    <div class="hud">
+      <div class="hud-item"><span>Чашки</span><b id="hud-cups">0 / 3</b></div>
+      <div class="hud-item"><span>Чайник</span><b id="hud-pot">0 / 8</b></div>
+      <button id="sound" class="btn-sound" type="button" aria-pressed="true">Звук: вкл</button>
+    </div>
+  </header>
+  <main id="stage"></main>
+  <footer class="hintbar" id="hintbar"></footer>
+</div>
+<div id="sr" class="sr-only" role="status" aria-live="assertive"></div>
+<script src="game.js"></script>
+</body>
+</html>

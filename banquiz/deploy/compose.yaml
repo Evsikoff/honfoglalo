@@ -1,0 +1,93 @@
+name: banquiz
+
+x-service: &service
+  network_mode: host
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: local
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  game:
+    <<: *service
+    build:
+      context: ../..
+      dockerfile: banquiz/deploy/Dockerfile
+    read_only: true
+    cap_drop: [ALL]
+    environment:
+      BANQUIZ_ADDR: "127.0.0.1:8790"
+      SUPABASE_URL: ${SUPABASE_URL:?Set SUPABASE_URL}
+      SUPABASE_SERVICE_KEY: ${SUPABASE_SERVICE_KEY:?Set SUPABASE_SERVICE_KEY}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_PROXY_URL: ${GEMINI_PROXY_URL:-}
+      GEMINI_BASE_URL: ${GEMINI_BASE_URL:-}
+      LIVEKIT_URL: wss://${VOICE_DOMAIN:?Set VOICE_DOMAIN}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?Run bash install.sh init}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?Run bash install.sh init}
+    volumes:
+      - type: bind
+        source: ../../assets/courses
+        target: /app/assets/courses
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8790/"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+
+  livekit:
+    <<: *service
+    image: livekit/livekit-server:v1.14.1@sha256:d5156d09b1053fd51a11d4cb568031185813044ea6a93a19363705fa270b1b3c
+    command: ["--config", "/etc/livekit.yaml"]
+    environment:
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:?Missing API key}: ${LIVEKIT_API_SECRET:?Missing API secret}"
+      LIVEKIT_TURN_DOMAIN: ${TURN_DOMAIN:?Set TURN_DOMAIN}
+      NODE_IP: ${PUBLIC_IPV4:?Set PUBLIC_IPV4}
+    volumes:
+      - ./livekit.yaml:/etc/livekit.yaml:ro
+    ulimits:
+      nofile: 65536
+    stop_grace_period: 1m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:7880/"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+
+  traefik:
+    <<: *service
+    image: traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09
+    command:
+      - --global.checknewversion=false
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.http.redirections.entrypoint.to=secure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      - --entrypoints.secure.address=:443
+      - --providers.file.filename=/etc/traefik/routes.yaml
+      - --certificatesresolvers.le.acme.email=${ACME_EMAIL:?Set ACME_EMAIL}
+      - --certificatesresolvers.le.acme.storage=/acme/acme.json
+      - --certificatesresolvers.le.acme.httpchallenge.entrypoint=web
+      - --entrypoints.status.address=127.0.0.1:8082
+      - --ping.entrypoint=status
+      - --ping=true
+    environment:
+      GAME_DOMAIN: ${GAME_DOMAIN:?Set GAME_DOMAIN}
+      VOICE_DOMAIN: ${VOICE_DOMAIN:?Set VOICE_DOMAIN}
+      TURN_DOMAIN: ${TURN_DOMAIN:?Set TURN_DOMAIN}
+    volumes:
+      - ./routes.yaml:/etc/traefik/routes.yaml:ro
+      - certificates:/acme
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping", "--ping.entrypoint=status", "--entrypoints.status.address=127.0.0.1:8082"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+
+volumes:
+  certificates:

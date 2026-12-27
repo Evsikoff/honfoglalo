@@ -4,7 +4,11 @@
 // сервер держит, пока партия не изменится.
 
 import { h, fill, plural } from './dom.js';
-import { debriefDialog } from './debrief.js';
+import { courseCatalog, debriefDialog } from './debrief.js';
+import { showCourse } from './course.js';
+import { miniGameBoard } from './mini-game-board.js';
+import { awardsShortcut } from './awards.js';
+import { loadLobbyCatalog } from './lobby-catalog.js';
 import { createTrack, ballRadius } from './snowball.js';
 import { showRules } from './rules.js';
 import { mountMemory, memoryTitle } from './memory.js';
@@ -16,7 +20,7 @@ import { mountAdHoc } from './adhoc.js';
 import { mountCalibration } from './calibration.js';
 import { mountReview } from './review.js';
 import { mountTotals } from './totals.js';
-import { doorSounds } from './sounds.js';
+import { doorSounds, playSfx } from './sounds.js';
 import { teamVoice } from './voice.js';
 
 let upcomingIntro = null;
@@ -99,6 +103,12 @@ function gameLink(id) {
   return `${location.origin}${location.pathname}#/team/${id}`;
 }
 
+// Ссылка для коллег остаётся прежней. Возврат из «Ваших игр» не является приглашением.
+export function teamRoute(hash) {
+  const match = /^#\/team\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})(\?resume)?$/.exec(hash);
+  return match && { id: match[1], invited: !match[2] && upcomingIntro?.id !== match[1] };
+}
+
 // parseNumber понимает «1 024», «1024,5», «-3», «1e6».
 function parseNumber(s) {
   const t = String(s).replace(/[\s  ]/g, '').replace(',', '.');
@@ -161,6 +171,9 @@ export function boardList(teams, empty) {
 }
 
 function boardMeta(t) {
+  if (t.best_distance != null) {
+    return `${t.games} ${plural(t.games, 'партия', 'партии', 'партий')} · рекорд за партию — ${fmt(t.best_distance)} м`;
+  }
   const games = t.games > 1 ? ` · лучшая из ${t.games} ${plural(t.games, 'игры', 'игр', 'игр')}` : '';
   if (t.finished) {
     return `${t.members} ${plural(t.members, 'человек', 'человека', 'человек')} · пройдено ${t.rounds_won} из 6${games}`;
@@ -291,15 +304,14 @@ export function mountLobby(root, { api, balance, userId }) {
     window.addEventListener('keydown', retryStartup, { signal: gestures.signal });
   });
   const stopLobby = movableWindow(lobby, bar);
-  const caption = h('b', { id: 'win-caption' });
-  const dialogBar = h('header', { class: 'win-bar' }, icon('pc', 18), caption,
-    h('button', { class: 'win-close', 'aria-label': 'Закрыть', onclick: () => dialog.close() }, '×'));
+  const dialogBar = h('header', { class: 'win-bar' });
   const stopDialog = movableWindow(dialog, dialogBar);
 
-  function popup(title, content, gamesSummary = '') {
-    caption.textContent = title;
+  function popup(title, content, { gamesSummary = '', symbol = 'pc', closeLabel = 'OK' } = {}) {
+    fill(dialogBar, icon(symbol, 18), h('b', { id: 'win-caption' }, title),
+      h('button', { class: 'win-close', 'aria-label': 'Закрыть', onclick: () => dialog.close() }, '×'));
     dialog.classList.toggle('win-games-dialog', !!gamesSummary);
-    const ok = h('button', { class: 'win-ok', onclick: () => dialog.close() }, gamesSummary ? 'Закрыть' : 'OK');
+    const ok = h('button', { class: 'win-ok', onclick: () => dialog.close() }, gamesSummary ? 'Закрыть' : closeLabel);
     fill(dialog, dialogBar, content, gamesSummary
       ? h('footer', { class: 'win-games-footer' }, h('span', {}, gamesSummary), ok)
       : ok);
@@ -314,18 +326,68 @@ export function mountLobby(root, { api, balance, userId }) {
       h('p', {}, 'В раундах, где отвечают все, каждый участник сверх четырёх увеличивает пройденное расстояние на 10%.')));
   }
 
-  function showRanking() {
-    const content = h('div', { class: 'win-info' }, 'Загружаем рейтинг…');
-    popup('Рейтинг команд', content);
-    api('GET', '/api/team/leaderboard').then(
-      (res) => fill(content, boardList(res.teams, 'Пока ни одна команда не играла. Будьте первыми!')),
-      (e) => fill(content, e.message));
+  async function showRanking() {
+    const content = h('div', { class: 'win-info win-ranking', tabindex: 0, 'aria-live': 'polite' }, 'Загружаем рейтинг…');
+    const modes = h('div', { class: 'win-ranking-modes', role: 'group', 'aria-label': 'Как считать результат' });
+    popup('Рейтинг команд', h('div', {}, modes, content), { symbol: 'cup', closeLabel: 'Закрыть' });
+    try {
+      const { teams, totals } = await api('GET', '/api/team/leaderboard');
+      if (!dialog.open || !dialog.contains(content)) return;
+      function select(sum) {
+        best.setAttribute('aria-pressed', String(!sum));
+        total.setAttribute('aria-pressed', String(sum));
+        fill(content, boardList(sum ? totals : teams, 'Пока ни одна команда не играла. Будьте первыми!'));
+        content.scrollTop = 0;
+      }
+      const best = h('button', { type: 'button', onclick: () => select(false) }, 'Лучшая партия');
+      const total = h('button', { type: 'button', onclick: () => select(true) }, 'Сумма за все партии');
+      fill(modes, best, total);
+      select(false);
+    } catch (e) {
+      fill(content, h('p', { class: 'db-status', role: 'alert' }, e.message,
+        h('button', { type: 'button', onclick: showRanking }, 'Повторить')));
+    }
+  }
+
+  async function showMiniGameBoard() {
+    const status = h('p', { class: 'db-status', role: 'status' }, 'Загружаем результаты…');
+    const content = h('div', { class: 'win-info mg-board', tabindex: 0 }, status);
+    popup('Отступники — антирейтинг', content, { symbol: 'retreat', closeLabel: 'Закрыть' });
+    try {
+      const { leaders } = await api('GET', '/api/team/mini-games');
+      fill(content, miniGameBoard(leaders, icon));
+    } catch (e) {
+      fill(status, e.message, h('button', { type: 'button', onclick: showMiniGameBoard }, 'Повторить'));
+    }
+  }
+
+  async function showTheory() {
+    const status = h('p', { class: 'db-status', role: 'status' }, 'Загружаем курсы…');
+    const content = h('div', { class: 'win-info' }, status);
+    popup('Теория', content, { symbol: 'theory', closeLabel: 'Закрыть' });
+    let courses;
+    try {
+      courses = courseCatalog(await api('GET', '/api/courses'));
+    } catch (e) {
+      fill(status, e.message, h('button', { type: 'button', onclick: showTheory }, 'Повторить'));
+      return;
+    }
+    if (!dialog.open || !dialog.contains(content)) return;
+    if (!courses.length) {
+      status.textContent = 'Пока нет доступных курсов.';
+      return;
+    }
+    content.classList.add('win-courses');
+    fill(content, courses.map(({ code, name, slides }) => h('button', {
+      type: 'button', 'aria-haspopup': 'dialog',
+      onclick: () => showCourse(dialog, icon, code, name, slides, { fromTheory: true }),
+    }, icon(code, 32, 'debrief-icons.svg'), h('b', {}, code), h('span', {}, name), icon('play', 20, 'debrief-icons.svg'))));
   }
 
   function showGames(games) {
     if (!games?.length) {
       popup('Ваши игры', h('div', { class: 'win-info win-games-empty' }, icon('games', 64),
-        h('b', {}, 'У вас пока нет игр'), h('p', {}, 'Здесь появятся игры, в которых вы участвовали.')), '0 игр');
+        h('b', {}, 'У вас пока нет игр'), h('p', {}, 'Здесь появятся игры, в которых вы участвовали.')), { gamesSummary: '0 игр' });
       return;
     }
     const list = h('ul', { class: 'win-info win-games' });
@@ -336,7 +398,7 @@ export function mountLobby(root, { api, balance, userId }) {
       const review = g.failed_round || (g.gather_until && Date.now() >= Date.parse(g.gather_until));
       const symbol = !g.finished_at ? 'team' : review ? 'finish' : 'cup';
       list.append(h('li', { class: 'win-game-row' },
-        h('a', { class: 'win-game', href: `#/team/${g.id}` },
+        h('a', { class: 'win-game', href: `#/team/${g.id}?resume` },
           icon(symbol, 32),
           h('span', { class: 'win-game-team' },
             h('b', {}, g.team_name), h('time', { datetime: date }, when)),
@@ -351,28 +413,30 @@ export function mountLobby(root, { api, balance, userId }) {
     }
     const active = games.filter(g => !g.finished_at).length;
     const count = `${games.length} ${plural(games.length, 'игра', 'игры', 'игр')}`;
-    popup('Ваши игры', list, active ? `${count} · ${active} в процессе` : count);
+    popup('Ваши игры', list, { gamesSummary: active ? `${count} · ${active} в процессе` : count });
   }
 
+  const loading = new AbortController();
   async function start() {
-    fill(body, h('p', { class: 'win-loading', role: 'status' }, 'Загружаем состав команды…'));
-    let cat;
+    const message = h('p', { class: 'win-loading', role: 'status' });
+    fill(body, message);
     try {
-      cat = await api('GET', '/api/team/catalog');
+      const cat = await loadLobbyCatalog(api, loading.signal, text => { message.textContent = text; });
       if (!cat.specialties?.length) throw new Error('В справочнике нет специальностей.');
+      if (alive) build(cat);
     } catch (e) {
-      if (alive) fill(body, h('div', { class: 'win-loading' }, h('p', {}, e.message),
+      if (alive) fill(body, h('div', { class: 'win-loading' }, h('p', { role: 'alert' }, e.message),
         h('button', { onclick: start }, 'Повторить')));
-      return;
     }
-    if (alive) build(cat);
   }
   start();
   return {
     destroy() {
       alive = false;
+      loading.abort();
       gestures.abort();
       startup.pause();
+      dialog.querySelector('.course[open]')?.close();
       dialog.close();
       debrief.destroy();
       stopLobby();
@@ -399,8 +463,13 @@ export function mountLobby(root, { api, balance, userId }) {
     const play = h('button', { class: 'win-start', type: 'submit' }, 'Начать игру');
     const games = h('button', { class: 'win-shortcut', type: 'button', onclick: () => showGames(cat.games) },
       icon('games', 80), h('span', {}, 'Ваши игры'));
-    const ranking = h('button', { class: 'win-shortcut', type: 'button', onclick: showRanking },
+    const ranking = h('button', { class: 'win-shortcut', type: 'button', 'aria-haspopup': 'dialog', onclick: showRanking },
       icon('cup', 80), h('span', {}, 'Рейтинг команд'));
+    const theory = h('button', { class: 'win-shortcut', type: 'button', 'aria-haspopup': 'dialog', onclick: showTheory },
+      icon('theory', 80), h('span', {}, 'Теория'));
+    const retreat = h('button', { class: 'win-shortcut', type: 'button', 'aria-haspopup': 'dialog', onclick: showMiniGameBoard },
+      icon('retreat', 80), h('span', {}, 'Отступники'));
+    const awards = awardsShortcut({ api, userId, popup, dialog, icon, signal: loading.signal });
     const form = h('form', { class: 'win-form', onsubmit: create },
       h('div', { class: 'win-heading' }, icon('team', 36), h('h1', {}, 'Моя команда')),
       h('div', { class: 'win-fields' },
@@ -417,7 +486,7 @@ export function mountLobby(root, { api, balance, userId }) {
         h('span', {}, `От ${cat.min_size} до ${cat.max_size} человек, включая вас`)), play));
 
     fill(body, h('div', { class: 'win-workspace' }, form,
-      h('nav', { class: 'win-links', 'aria-label': 'Игры и рейтинг' }, games, ranking)),
+      h('nav', { class: 'win-links', 'aria-label': 'Игры, рейтинги, теория и награды' }, games, ranking, theory, retreat, awards)),
       h('footer', { class: 'win-status' },
         h('a', { href: '#/' }, '← Меню'), pool, h('span', {}, `Очки: ${fmt(balance || 0)}`)));
 
@@ -507,6 +576,7 @@ export function mountTeamGame(root, { api, id }) {
   const picks = {}; // черновик ответа первого раунда старых партий
   const keys = {};
   let rules = null; // открытые правила-сторис
+  let connectionLost = false;
 
   const zones = {
     link: h('section', { class: 'tzone tz-link', 'aria-label': 'Ссылка и команда' }),
@@ -580,6 +650,10 @@ export function mountTeamGame(root, { api, id }) {
           fill(root, errorPanel(e.status === 404 ? 'Игра не найдена' : 'Нет доступа', e.message));
           return;
         }
+        if (!connectionLost) {
+          connectionLost = true;
+          playSfx('connection-lost.mp3');
+        }
         failures++;
         setFlash(`Связь с сервером прервалась, переподключаемся… (${e.message})`);
         await new Promise((r) => setTimeout(r, Math.min(10000, 1000 * 2 ** Math.min(failures, 4))));
@@ -589,6 +663,10 @@ export function mountTeamGame(root, { api, id }) {
 
   function apply(next) {
     if (v && (next.version < version || (next.version === version && v.me != null && next.me == null))) return;
+    if (connectionLost) {
+      connectionLost = false;
+      playSfx('connection-back.mp3');
+    }
     const phaseChanged = !v || v.phase !== next.phase || v.round !== next.round;
     doors.update(v, next);
     v = next;
@@ -658,14 +736,19 @@ export function mountTeamGame(root, { api, id }) {
 
   async function send(path, body) {
     if (busy) return;
+    const removing = body?.type === 'remove';
     busy = true;
     flash = null;
     renderTask();
     try {
       const next = await api('POST', path, body);
       if (alive && (!v || next.version >= v.version)) apply(next);
+      if (alive && removing) playSfx('roster-remove.mp3');
     } catch (e) {
-      if (alive) setFlash(e.message);
+      if (alive) {
+        playSfx('action-rejected.mp3');
+        setFlash(e.message);
+      }
     } finally {
       busy = false;
       if (alive) render();
@@ -888,6 +971,7 @@ export function mountTeamGame(root, { api, id }) {
           input.select();
           document.execCommand && document.execCommand('copy');
         }
+        playSfx('link-copied.mp3');
         copy.textContent = 'Скопировано ✓';
         setTimeout(() => { copy.textContent = 'Копировать'; }, 2000);
       });

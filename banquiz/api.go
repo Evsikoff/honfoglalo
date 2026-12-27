@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // rpcCaller — то, что умеет вызывать функции базы (в тестах подменяется).
@@ -19,8 +20,14 @@ type rpcCaller interface {
 	rpc(ctx context.Context, fn string, args any) (json.RawMessage, error)
 }
 
+// configReader читает значение из таблицы config (banquiz.config).
+type configReader interface {
+	configValue(ctx context.Context, key string) (string, error)
+}
+
 type app struct {
 	db      rpcCaller
+	config  configReader
 	static  http.Handler
 	courses fs.FS
 	ai      answerGenerator
@@ -30,7 +37,7 @@ type app struct {
 
 // API:
 //
-//	POST   /api/login                  {device_id}  → {user_id, user_privileges, balance}
+//	POST   /api/login                  {device_id, link_game_id?} → {user_id, user_privileges, balance}
 //	GET    /api/editor                              → {difficulties, topics, subtopics, questions, limits}
 //	GET    /api/editor/game-plan                    → сколько вопросов каждого типа в партии
 //	POST   /api/editor/topics          тема          → сохранённая тема
@@ -49,7 +56,10 @@ func (a *app) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/login", a.login)
 	mux.HandleFunc("GET /api/courses", a.courseList)
+	mux.HandleFunc("POST /api/courses/{dir}/events", a.courseEvent)
 	mux.HandleFunc("GET /api/courses/{dir}/{file}", a.courseMedia)
+	mux.HandleFunc("GET /api/courses/{dir}/game/config", a.courseGameConfig)
+	mux.HandleFunc("GET /api/courses/{dir}/game/{asset...}", a.courseGame)
 	mux.HandleFunc("GET /api/editor", a.editorLoad)
 	mux.HandleFunc("GET /api/editor/game-plan", a.gamePlan)
 	mux.HandleFunc("POST /api/editor/topics", a.saveTopic)
@@ -74,6 +84,7 @@ var deviceIDRe = regexp.MustCompile(`^[A-Za-z0-9._:-]{8,200}$`)
 func (a *app) login(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		DeviceID string `json:"device_id"`
+		LinkGame string `json:"link_game_id"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -82,12 +93,50 @@ func (a *app) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Некорректный ID устройства")
 		return
 	}
+	if gameIDRe.MatchString(in.LinkGame) {
+		data, err := a.loginViaTeamLink(r.Context(), in.DeviceID, in.LinkGame)
+		if err == nil {
+			writeFirstRow(w, "login_via_team_link", data)
+			return
+		}
+		if r.Context().Err() != nil {
+			return
+		}
+		// Вход должен работать и до установки 013, и для партий только в памяти.
+		var de *dbError
+		if !errors.As(err, &de) || de.Code != "P0002" {
+			log.Printf("team: не удалось учесть приглашение (%T), обычный вход", err)
+		}
+	}
 	data, err := a.db.rpc(r.Context(), "user_auto_login", map[string]any{"device_id": in.DeviceID})
 	if err != nil {
 		writeDBError(w, "user_auto_login", err)
 		return
 	}
 	writeFirstRow(w, "user_auto_login", data)
+}
+
+func (a *app) loginViaTeamLink(ctx context.Context, device, game string) (json.RawMessage, error) {
+	args := map[string]any{"p_device_id": device, "p_game_id": game}
+	for attempt := 0; ; attempt++ {
+		data, err := a.db.rpc(ctx, "login_via_team_link", args)
+		var de *dbError
+		if attempt >= 2 || !errors.As(err, &de) || de.Code != "P0002" || a.team == nil || a.team.storeOff.Load() {
+			return data, err
+		}
+		// Новая партия может уже быть в памяти, но ещё ждать первой записи в базу.
+		a.team.mu.Lock()
+		exists := a.team.games[game] != nil
+		a.team.mu.Unlock()
+		if !exists {
+			return nil, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(600 * time.Millisecond):
+		}
+	}
 }
 
 // deviceID берёт ID устройства из заголовка; если его нет, отвечает 401.

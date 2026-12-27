@@ -131,12 +131,13 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 28px;
+  gap: 4px;
   border-left: 1px solid #808080;
   box-shadow: inset 1px 0 white;
   padding-left: 10px;
 }
-.lobby .win-shortcut { flex-direction: column; box-shadow: none; padding: 10px 4px; gap: 7px; width: 100%; }
+.lobby .win-shortcut { flex-direction: column; box-shadow: none; padding: 5px 2px; gap: 3px; width: 100%; min-width: 0; }
+.win-shortcut svg { width: 58px; height: 52px; }
 .win-shortcut span { padding: 2px 4px; }
 .win-shortcut:is(:hover,:focus-visible) span { color: white; background: navy; }
 .win-status { display: flex; gap: 3px; margin: 0 3px 3px; font-size: 13px; }
@@ -151,6 +152,91 @@
 .win-info { max-height: 55svh; overflow-y: auto; padding: 10px; margin: 10px; box-shadow: var(--sunken); background: white; }
 .win-info p + p { margin-top: 12px; }
 .lobby .win-ok { display: flex; margin: 10px auto; width: 90px; }
+
+.award-shortcut { position: relative; }
+.award-counter {
+  position: absolute; top: 3px; right: 23%; padding: 2px 5px; background: #b40722;
+  color: #fff; box-shadow: 1px 1px #000, inset 1px 1px #ff8a87; font-size: 13px;
+}
+.win-dialog:has(> .award-window) { width: min(870px, 96vw); max-height: 94svh; }
+.award-window { margin: 8px; }
+.award-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 6px 0 8px; }
+.award-status progress { flex: 1; min-width: 64px; height: 16px; }
+.award-status b:last-child { color: #005226; }
+.award-window progress { appearance: none; background: #ddd; box-shadow: var(--sunken); padding: 2px; border: 0; }
+.award-window progress::-webkit-progress-bar { background: transparent; }
+.award-window progress::-webkit-progress-value { background: navy; }
+.award-window progress::-moz-progress-bar { background: navy; }
+.award-detail {
+  display: flex; gap: 12px; align-items: center; padding: 9px 16px;
+  background: linear-gradient(110deg, #000060, #003a98); color: white; min-height: 112px;
+}
+.award-detail h2 { font-size: 21px; color: #ffe66b; margin: 3px 0; }
+.award-detail small { font-size: 13px; color: #cde8ff; }
+.award-detail p { margin: 0; }
+.award-grid {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1px;
+  padding: 3px; background: #c9cfd9; box-shadow: var(--sunken);
+  overflow: auto; overscroll-behavior: contain; max-height: max(115px, 94svh - 265px);
+}
+.lobby .award-tile {
+  display: flex; flex-direction: column; justify-content: flex-start; position: relative;
+  padding: 10px 4px; background: #f9fbff; gap: 5px; box-shadow: none; overflow-wrap: anywhere;
+}
+.award-tile svg { filter: drop-shadow(2px 2px #12163530); }
+.award-tile.locked svg { filter: grayscale(1); opacity: .53; }
+.award-tile span { color: #005e3a; font-size: 12px; }
+.award-tile.locked span { color: #424855; }
+.award-tile progress { width: 68%; height: 9px; }
+.lobby .award-tile:hover { background: #e6efff; }
+.lobby .award-tile[aria-pressed="true"] { background: #deedff; box-shadow: inset 0 0 0 2px navy; }
+.award-new { position: absolute; right: 4px; top: 5px; padding: 2px 5px; background: #ffda44; color: #432500; font-weight: bold; }
+@media (prefers-reduced-motion: no-preference) {
+  .award-window.celebrate .award-detail svg { animation: unfurl .7s ease-out; }
+  @keyframes unfurl {
+    from { transform: translateY(-12px) scale(.5); opacity: 0; }
+    55% { transform: scale(1.13) rotate(-5deg); }
+    85% { transform: rotate(3deg); }
+  }
+}
+
+.mg-board { padding: 2px; max-height: calc(85svh - 128px); overscroll-behavior: contain; }
+.mg-board p { padding: 10px 12px; }
+.mg-board header { display: flex; gap: 10px; align-items: center; padding: 10px 12px; }
+.mg-board h2 { font-size: 16px; }
+.mg-winners header { background: navy; color: white; }
+.mg-winners h2 { font-size: 20px; color: #ffdf51; }
+.mg-unfinished header { margin-top: 12px; background: #e7e7e7; border-top: 1px solid #999; }
+.mg-board table { border-collapse: collapse; width: 100%; font: inherit; text-align: left; }
+.mg-board th { background: var(--face); box-shadow: var(--raised); padding: 5px 9px; font-weight: normal; }
+.mg-board td { padding: 6px 9px; border-bottom: 1px solid #ddd; overflow-wrap: anywhere; }
+.mg-board :is(th,td):first-child { width: 40px; text-align: center; }
+.mg-board :is(th,td):last-child { width: 100px; text-align: center; white-space: nowrap; }
+.mg-board small { display: block; color: #505050; font-size: 12px; }
+.mg-board td:last-child b { font-size: 17px; }
+.mg-winners td:last-child b { color: #006138; }
+.mg-board .mg-me { background: #e4f2ff; }
+.mg-me strong { display: inline-block; margin-left: 6px; padding: 1px 5px; background: navy; color: white; font-size: 12px; }
+.mg-hint { color: navy; }
+.mg-note { font-size: 13px; color: #505050; }
+.mg-empty { text-align: center; }
+
+.win-courses { padding: 2px; max-height: calc(85svh - 110px); overscroll-behavior: contain; }
+.win-courses button {
+  display: grid;
+  grid-template-columns: 32px 28px minmax(0, 1fr) 20px;
+  width: 100%;
+  padding: 6px 12px;
+  gap: 10px;
+  background: white;
+  box-shadow: none;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.win-courses button + button { border-top: 1px solid #d5dce6; }
+.win-courses b { color: navy; }
+.win-courses button:is(:hover, :focus-visible) { background: #e7effe; color: navy; }
+.course .win-bar { cursor: default; }
 
 .win-games-dialog[open] {
   display: grid;
@@ -211,7 +297,12 @@
 .win-games-empty { display: grid; justify-items: center; gap: 8px; padding: 28px 16px; text-align: center; }
 .win-games-empty b { color: navy; font-size: 17px; }
 
-.win-info .board li { grid-template-columns: 24px minmax(0, 1fr) 80px; grid-template-areas: "place name dist" "place bar bar" "place meta meta"; }
+.win-ranking-modes { display: flex; margin: 10px 10px 0; gap: 3px; }
+.win-ranking-modes button { flex: 1; padding: 8px 4px; }
+.win-ranking-modes button[aria-pressed="true"] { box-shadow: var(--sunken); background: #e4e4e4; color: navy; font-weight: bold; }
+.win-ranking { margin-top: 6px; max-height: min(55svh, max(90px, 85svh - 158px)); overscroll-behavior: contain; }
+.win-ranking .board-bar { background: #d7dce5; margin: 4px 0; }
+.win-info .board li { grid-template-columns: 24px minmax(0, 1fr) max-content; grid-template-areas: "place name dist" "place bar bar" "place meta meta"; }
 .win-info .board li, .win-info .board-bar { border-radius: 0; }
 .win-info .board-bar i { background: navy; }
 
@@ -219,8 +310,11 @@
   .lobby-mode main { padding: 10px; }
   .win-workspace { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 10px; }
   .win-links { flex-direction: row; gap: 8px; padding: 8px 0 0; border: 0; border-top: 1px solid #808080; box-shadow: inset 0 1px white; }
-  .lobby .win-shortcut { flex-direction: row; padding: 3px; gap: 4px; }
+  .lobby .win-shortcut { justify-content: flex-start; padding: 3px; gap: 4px; }
   .win-shortcut svg { width: 48px; height: 44px; }
+  .award-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .award-tile svg { width: 76px; height: 76px; }
+  .award-counter { right: 18%; }
 }
 
 @media (max-width: 620px) {
@@ -257,8 +351,21 @@
   .win-actions { margin-top: 10px; gap: 8px; }
   .win-assigned span { font-size: 12px; }
   .lobby .win-start { width: 46%; gap: 6px; padding: 6px 4px; font-size: 14px; }
-  .lobby .win-shortcut { font-size: 13px; }
+  .win-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; }
+  .lobby .win-shortcut { flex-direction: row; font-size: 13px; }
+  .mg-board { margin: 6px; font-size: 13px; }
   .win-shortcut svg { width: 38px; height: 36px; }
+  .lobby .award-shortcut { grid-column: 1 / -1; justify-content: center; }
+  .award-counter { position: static; }
+  .award-window { margin: 5px 2px; font-size: 13px; }
+  .award-status { margin-inline: 5px; }
+  .award-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: max(124px, 94svh - 300px); }
+  .award-detail { padding: 9px 6px; gap: 4px; min-height: 130px; }
+  .award-detail svg { width: 62px; height: 76px; }
+  .award-detail h2 { font-size: 17px; }
+  .award-detail small { font-size: 12px; }
+  .win-courses { margin: 6px; }
+  .win-courses button { gap: 6px; padding-inline: 8px; }
   .win-status { font-size: 12px; }
   .win-status > * { padding: 5px 7px; }
   .win-status span:last-child { min-width: 0; }

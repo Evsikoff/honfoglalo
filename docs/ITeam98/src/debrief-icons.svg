@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges">
+  <!-- Мегафон -->
+  <symbol id="T1" viewBox="0 0 16 16">
+    <path fill="#111539" d="M0 5h4V4h2V3h2V2h2V1h2v12h-2v-1H8v-1H6v2h1v2H3v-2H2v-3H0z"/>
+    <path fill="#ffb400" d="M1 6h3v3H1zM3 10h2v3h1v1H4v-2H3z"/>
+    <path fill="#ff5041" d="M5 5h2V4h2V3h1v8H9v-1H7V9H5z"/>
+    <path fill="#fff3c4" d="M5 6h2V5h2V4h1v2H8v1H5zM1 6h2v1H1z"/>
+    <path fill="#0065ee" d="M13 6h3v2h-3zm0-3h1V2h2v1h-1v1h-2zm0 7h2v1h1v1h-2v-1h-1z"/>
+  </symbol>
+  <!-- Дискета -->
+  <symbol id="T2" viewBox="0 0 16 16">
+    <path fill="#111539" d="M1 1h12v1h1v1h1v12H1z"/>
+    <path fill="#284fcd" d="M2 2h10v1h1v1h1v10H2z"/>
+    <path fill="#37aeff" d="M2 2h1v12H2zM3 7h10v1H3z"/>
+    <path fill="#101d64" d="M4 2h8v5H4zM3 8h10v6H3z"/>
+    <path fill="#fff" d="M5 2h6v4H5zM4 9h8v5H4z"/>
+    <path fill="#1d2171" d="M8 2h2v3H8z"/>
+    <path fill="#9ba9cb" d="M5 10h6v1H5zm0 2h5v1H5z"/>
+    <path fill="#ff5243" d="M4 13h8v1H4z"/>
+  </symbol>
+  <!-- Медаль эксперта -->
+  <symbol id="T3" viewBox="0 0 16 16">
+    <path fill="#111539" d="M5 0h6v1h2v2h1v6h-1v2h-1v5h-2v-1H9v-1H7v1H6v1H4v-5H3V9H2V3h1V1h2z"/>
+    <path fill="#f43144" d="M5 10h6v4h-1v-1H9v-1H7v1H6v1H5z"/>
+    <path fill="#ff9a00" d="M5 1h6v1h2v7h-2v2H5V9H3V3h2z"/>
+    <path fill="#ffdf00" d="M5 1h6v2h1v5h-2v2H5V8H3V3h2z"/>
+    <path fill="#fff7a4" d="M5 1h5v1H5zM4 3h1v2H4z"/>
+    <path fill="#532182" d="M7 3h2v2h2v1h-1v1H9v1h1v1H8V8H7v1H6V7H5V6H4V5h3z"/>
+  </symbol>
+  <!-- Щит -->
+  <symbol id="T4" viewBox="0 0 16 16">
+    <path fill="#101a44" d="M7 0h2v1h3v1h3v7h-1v2h-2v2h-2v1H9v1H7v-1H6v-1H4v-2H2V9H1V2h3V1h3z"/>
+    <path fill="#168958" d="M7 1h2v1h3v1h2v6h-1v1h-2v2H9v1H7v-1H5v-2H3V9H2V3h2V2h3z"/>
+    <path fill="#17c784" d="M7 1h1v12H7v-1H5v-2H3V9H2V3h2V2h3z"/>
+    <path fill="#acffbf" d="M3 3h4v1H4v3H3z"/>
+    <path fill="#fff" d="M4 7h2v1h1V7h1V6h1V5h1V4h2v2h-1v1h-1v1H9v1H8v1H6V9H5V8H4z"/>
+  </symbol>
+  <!-- Два встречных потока -->
+  <symbol id="T5" viewBox="0 0 16 16">
+    <path id="loop" fill="#121a3b" d="M1 8V5h1V3h2V2h5V0h2v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H9V7H5v1zM15 8v3h-1v2h-2v1H7v2H5v-1H4v-1H3v-1H2v-1H1v-1h1v-1h1V9h1V8h1V7h2v2h4V8z"/>
+    <path fill="#1681ff" d="M2 7V5h1V4h1V3h6V2h1v1h1v1h1v1h-1v1h-1v1h-1V6H4v1z"/>
+    <path fill="#17c477" d="M14 9v2h-1v1h-1v1H6v1H5v-1H4v-1H3v-1h1v-1h1V9h1v1h6V9z"/>
+    <path fill="#a3ffff" d="M4 3h6v1H4zm2 7h6v1H6z"/>
+  </symbol>
+  <!-- Окна общего рабочего пространства -->
+  <symbol id="T6" viewBox="0 0 16 16">
+    <path fill="#10163f" d="M0 1h11v10H0zM5 5h11v10H5z"/>
+    <path fill="#5ed5ff" d="M1 2h9v2H1zM1 5h3v5H1z"/>
+    <path fill="#fafbff" d="M2 5h2v4H2zm4 4h9v5H6z"/>
+    <path fill="#1464df" d="M6 6h9v2H6z"/>
+    <path fill="#fff" d="M8 2h1v1H8zm5 4h1v1h-1z"/>
+    <path fill="#139585" d="M7 10h2v3H7zm3 0h4v1h-4zm0 2h3v1h-3z"/>
+  </symbol>
+  <!-- Рация -->
+  <symbol id="T7" viewBox="0 0 16 16">
+    <path fill="#10163f" d="M3 0h2v4h3V3h3v1h1v11H2v-4H1V8h1V4h1z"/>
+    <path fill="#54619d" d="M3 5h8v9H3z"/>
+    <path fill="#b5c8f2" d="M3 5h1v9H3z"/>
+    <path fill="#151d44" d="M4 6h6v4H4zm1 5h4v1H5zm0 2h4v1H5z"/>
+    <path fill="#74f329" d="M5 7h4v2H5z"/>
+    <path fill="#0082dc" d="M8 1h2v1H8zm3 0h2v1h1v1h1v3h-1V4h-1V3h-1V2h-1zM6 1h1v2H6z"/>
+    <path fill="#ff6725" d="M1 8h1v2H1z"/>
+  </symbol>
+  <!-- Сеть рабочих станций -->
+  <symbol id="T8" viewBox="0 0 16 16">
+    <path fill="#10163f" d="M4 0h8v6H9v1h5v3h2v5H9v-5h3V9H4v1h3v5H0v-5h2V7h5V6H4z"/>
+    <path fill="#0072ed" d="M5 1h6v4H5zM1 11h5v3H1zm9 0h5v3h-5z"/>
+    <path fill="#5fe0ff" d="M5 1h5v1H6v2H5zm-4 10h4v1H2v2H1zm9 0h4v1h-3v2h-1z"/>
+    <path fill="#f2af00" d="M3 7h10v1H3z"/>
+    <path fill="#00ac78" d="M1 15h5v1H1zm9 0h5v1h-5z"/>
+  </symbol>
+  <!-- Песочные часы -->
+  <symbol id="T9" viewBox="0 0 16 16">
+    <path fill="#10163f" d="M2 0h12v3h-1v2h-1v1h-1v1h-1v2h1v1h1v1h1v2h1v3H2v-3h1v-2h1v-1h1V9h1V7H5V6H4V5H3V3H2z"/>
+    <path fill="#49a1fb" d="M3 1h10v1H3zm0 13h10v1H3z"/>
+    <path fill="#c6f4ff" d="M4 3h8v2h-2v1H9v4h1v1h2v2H4v-2h2v-1h1V6H6V5H4z"/>
+    <path fill="#ffad00" d="M5 4h6v1H9v1H7V5H5zm2 3h1v3H7zm-1 4h4v1h2v1H4v-1h2z"/>
+    <path fill="#fff" d="M5 3h4v1H5zm0 8h1v1H5z"/>
+  </symbol>
+  <!-- Молния и парковка -->
+  <symbol id="T10" viewBox="0 0 16 16">
+    <path fill="#10163f" d="M5 0h5v2H9v2H8v1h8v11H6v-4H5v1H4v1H3v1H1v-2h1v-2h1V9H0V7h1V6h1V4h1V3h1V1h1z"/>
+    <path fill="#ffbe00" d="M5 1h3v1H7v2H6v2h2v1H7v1H6v1H5v1H4v1H3v-1h1V8H2V7h1V5h1V3h1z"/>
+    <path fill="#fff281" d="M5 1h2v1H6v2H5v2H4V4h1z"/>
+    <path fill="#0b61de" d="M9 6h6v9H7V9h1V8h1z"/>
+    <path fill="#fff" d="M9 8h4v1h1v2h-1v1h-2v2H9zm2 1v2h2V9z" fill-rule="evenodd"/>
+  </symbol>
+  <!-- Шум и воронка фильтра -->
+  <symbol id="T11" viewBox="0 0 16 16">
+    <path fill="#e55032" d="M2 1h2v2H2zm6 1h2v2H8z"/>
+    <path fill="#008b80" d="M5 0h2v2H5zm6 1h2v2h-2z"/>
+    <path fill="#10163f" d="M0 4h16v3h-2v1h-1v1h-1v1h-1v1h-1v4H8v1H6v-5H5v-1H4V9H3V8H2V7H0z"/>
+    <path fill="#1e78df" d="M1 5h14v1h-2v1h-1v1h-1v1h-1v1H9v4H7v-4H6V9H5V8H4V7H3V6H1z"/>
+    <path fill="#7eeaff" d="M1 5h14v1H1zm4 2h2v1h1v2H7V9H6V8H5z"/>
+  </symbol>
+  <symbol id="play" viewBox="0 0 16 16">
+    <path fill="#082542" d="M2 1h3v1h2v1h2v1h2v1h2v1h2v4h-2v1h-2v1H9v1H7v1H5v1H2z"/>
+    <path fill="#008449" d="M3 2h2v1h2v1h2v1h2v1h2v1h1v2h-1v1h-2v1H9v1H7v1H5v1H3z"/>
+    <path fill="#56f790" d="M3 2h2v1h2v1h2v1h2v1H8V5H6V4H4v8H3z"/>
+  </symbol>
+  <symbol id="pause" viewBox="0 0 16 16">
+    <path fill="#10163f" d="M2 2h5v12H2zm7 0h5v12H9z"/>
+    <path fill="#177ee6" d="M3 3h3v10H3zm7 0h3v10h-3z"/>
+    <path fill="#92ecff" d="M3 3h1v9H3zm7 0h1v9h-1z"/>
+  </symbol>
+  <symbol id="next" viewBox="0 0 16 16">
+    <path fill="#0b163f" d="M0 5h8V1h1l7 7-7 7H8v-4H0z"/>
+    <path fill="#1672ec" d="M1 6h8V3l5 5-5 5v-3H1z"/>
+    <path fill="#95eeff" d="M1 6h8V4h1v3H1z"/>
+  </symbol>
+  <symbol id="back" viewBox="0 0 16 16">
+    <use href="#next" width="16" height="16" transform="translate(16 0) scale(-1 1)"/>
+  </symbol>
+  <symbol id="game" viewBox="0 0 20 16">
+    <path fill="#10163f" d="M3 2h14v1h1v2h1v4h1v5h-1v1h-3v-1h-1v-1h-1v-1H6v1H5v1H4v1H1v-1H0V9h1V5h1V3h1z"/>
+    <path fill="#7376cb" d="M3 4h14v2h1v4h1v4h-3v-2h-2v-1H6v1H4v2H1v-4h1V6h1z"/>
+    <path fill="#b5beff" d="M3 4h14v1H3zM2 6h1v4H2z"/>
+    <path fill="#10163f" d="M5 5h2v2h2v2H7v2H5V9H3V7h2z"/>
+    <path fill="#ffdb00" d="M12 8h2v2h-2z"/><path fill="#ff3747" d="M15 6h2v2h-2z"/>
+  </symbol>
+  <symbol id="maximize" viewBox="0 0 10 9">
+    <path fill="#000" fill-rule="evenodd" d="M0 0h10v9H0zM1 2h8v6H1z"/>
+  </symbol>
+  <symbol id="restore" viewBox="0 0 10 9">
+    <path fill="#000" fill-rule="evenodd" d="M2 0h8v7H2zM3 2h6v4H3z"/>
+    <path fill="#000" d="M0 2h8v7H0z"/>
+    <path fill="#c0c0c0" d="M1 4h6v4H1z"/>
+  </symbol>
+</svg>

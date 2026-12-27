@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>T5 · Замкнутый контур — Смена зала</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header><span>T5</span><h1>CMOS Setup Utility &nbsp;–&nbsp; Call Review BIOS</h1><span>v.5.0</span></header>
+  <nav aria-label="Меню">
+    <strong>Замкнутый контур</strong>
+    <button id="record" aria-current="page">Запись</button>
+    <button id="help">Справка</button>
+    <button id="reset">Сначала</button>
+    <span id="score"></span>
+  </nav>
+  <main>
+    <section class="primary">
+      <h2 id="caption"></h2>
+      <div id="stage"></div>
+    </section>
+    <aside>
+      <h2>Задание</h2>
+      <div id="task"></div>
+      <div class="status">
+        <h2>Контроль связи</h2>
+        <div id="progress"></div>
+      </div>
+    </aside>
+    <section id="player" aria-label="Запись созвона">
+      <button id="play" disabled>Загрузка…</button>
+      <input type="file" id="file" accept=".wav,audio/wav" hidden>
+      <span id="audioInfo" role="status">ZOOM.WAV</span>
+      <div id="timeline" hidden>
+        <canvas aria-hidden="true"></canvas>
+        <input aria-label="Позиция в записи" type="range" min="0" max="1" step="0.01" value="0">
+      </div>
+      <span id="clock" hidden></span>
+      <button id="fx" aria-pressed="true" disabled>Связь [Плохая]</button>
+      <button id="sound" type="button" aria-pressed="true">Звук: вкл</button>
+    </section>
+  </main>
+  <div id="message" role="status"></div>
+  <footer>
+    <span><b>↑ ↓</b> Выбор</span><span><b>Enter</b> Открыть</span><span><b>Пробел</b> Запись</span>
+    <span><b>← →</b> ±5 сек</span><span><b>Esc</b> Назад</span><span><b>F1</b> Справка</span>
+  </footer>
+</div>
+<dialog id="popup" aria-labelledby="modalTitle">
+  <h2 id="modalTitle"></h2>
+  <div id="modalBody"></div>
+  <div class="actions"><button value="cancel">[ Закрыть ]</button><button value="again" hidden>[ Сначала ]</button></div>
+</dialog>
+<script src="audio.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

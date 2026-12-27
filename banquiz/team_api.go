@@ -8,6 +8,8 @@ package main
 //	POST /api/team/games/{id}/join {name}     → партия: игрок в команде
 //	POST /api/team/games/{id}/act  действие   → партия после действия
 //	GET  /api/team/leaderboard?game={id}      → как далеко докатили ком команды
+//	GET  /api/team/mini-games                → результаты тимлидов в мини-играх
+//	GET  /api/team/awards                    → вымпелы и прогресс текущего игрока
 //
 // ID устройства — в заголовке X-Device-Id, как у остальных запросов; нужна привилегия «Играть».
 
@@ -28,6 +30,26 @@ func (a *app) teamRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/team/games/{id}/act", a.teamAct)
 	mux.HandleFunc("POST /api/team/games/{id}/voice", a.teamVoice)
 	mux.HandleFunc("GET /api/team/leaderboard", a.teamBoard)
+	mux.HandleFunc("GET /api/team/mini-games", a.miniGameBoard)
+	mux.HandleFunc("GET /api/team/awards", a.myAwards)
+}
+
+func (a *app) myAwards(w http.ResponseWriter, r *http.Request) {
+	u, ok := a.teamPlayer(w, r)
+	if !ok {
+		return
+	}
+	data, err := a.db.rpc(r.Context(), "my_awards", map[string]any{"p_user_id": u.ID})
+	if err != nil {
+		var de *dbError
+		if errors.As(err, &de) && de.Code == "PGRST202" {
+			writeError(w, http.StatusServiceUnavailable, "Награды пока не подключены. Для их активации нужен скрипт 014_awards.sql.")
+			return
+		}
+		writeTeamError(w, "my_awards", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, data)
 }
 
 // teamPlayer проверяет устройство и право «Играть»; при ошибке сам отвечает клиенту.
@@ -218,11 +240,24 @@ func (a *app) teamBoard(w http.ResponseWriter, r *http.Request) {
 	if _, ok := a.teamPlayer(w, r); !ok {
 		return
 	}
-	rows, err := a.team.board(r.Context(), r.URL.Query().Get("game"), 20)
+	rankings, err := a.team.board(r.Context(), r.URL.Query().Get("game"), 20)
 	if err != nil {
 		log.Printf("team board: %v", err)
 		writeTeamError(w, "team board", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"teams": rows})
+	writeJSON(w, http.StatusOK, rankings)
+}
+
+func (a *app) miniGameBoard(w http.ResponseWriter, r *http.Request) {
+	u, ok := a.teamPlayer(w, r)
+	if !ok {
+		return
+	}
+	rows, err := a.team.backend.miniGameBoard(r.Context(), u.ID)
+	if err != nil {
+		writeTeamError(w, "mini-game board", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"leaders": rows})
 }
