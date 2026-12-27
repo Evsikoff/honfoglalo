@@ -16,6 +16,7 @@ services:
     build:
       context: ../..
       dockerfile: banquiz/deploy/Dockerfile
+      target: runtime
     read_only: true
     cap_drop: [ALL]
     environment:

@@ -3,5 +3,10 @@
 !banquiz/*.go
 banquiz/*_test.go
 !banquiz/web/**
+!assets/courses/t*/**
+assets/courses/**/*.py
+assets/courses/**/*.bat
+assets/courses/**/__pycache__
+**/.gemini-tts-key
 **/.env*
 **/.git
