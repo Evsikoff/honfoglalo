@@ -2,57 +2,133 @@ package main
 
 import (
 	"bytes"
+	"compress/zlib"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
-	"encoding/json"
-	"fmt"
+	"encoding/binary"
+	"encoding/hex"
 	"log"
 	"net/http"
-	"net/url"
 	"os"
+	"regexp"
 	"strconv"
-	"strings"
 	"time"
 )
 
+// voiceService выдаёт RTC-токены Agora (AccessToken2, версия «007»).
+// Канал Agora возникает при входе первого участника и исчезает, когда все выходят,
+// поэтому создавать и удалять комнаты на сервере не нужно.
 type voiceService struct {
-	url, key, secret string
+	appID, cert string
 }
+
+// App ID и App Certificate — по 32 hex-символа из Agora Console.
+var agoraKeyRe = regexp.MustCompile(`^[0-9a-fA-F]{32}$`)
 
 func voiceFromEnv() *voiceService {
-	s := &voiceService{os.Getenv("LIVEKIT_URL"), os.Getenv("LIVEKIT_API_KEY"), os.Getenv("LIVEKIT_API_SECRET")}
-	u, err := url.Parse(s.url)
-	if err != nil || u.Scheme != "wss" || u.Hostname() == "" || u.User != nil ||
-		u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") || s.key == "" || s.secret == "" {
-		log.Print("Голосовой чат отключён. Проверьте LIVEKIT_URL (wss://…), LIVEKIT_API_KEY и LIVEKIT_API_SECRET")
+	id, cert := os.Getenv("AGORA_APP_ID"), os.Getenv("AGORA_APP_CERTIFICATE")
+	if !agoraKeyRe.MatchString(id) || !agoraKeyRe.MatchString(cert) {
+		log.Print("Голосовой чат отключён. Проверьте AGORA_APP_ID и AGORA_APP_CERTIFICATE (по 32 hex-символа из Agora Console)")
 		return nil
 	}
-	s.url = "wss://" + u.Host
-	return s
+	return &voiceService{appID: id, cert: cert}
 }
 
-// Не передаём секрет ссылки на игру в LiveKit.
+// voiceRoom — имя канала. Выводится из секретной ссылки партии и не длиннее 64 байт,
+// чтобы уместиться в ограничение Agora на имя канала.
 func voiceRoom(id string) string {
-	return fmt.Sprintf("banquiz-%x", sha256.Sum256([]byte(id)))
+	sum := sha256.Sum256([]byte(id))
+	return "banquiz-" + hex.EncodeToString(sum[:16])
 }
 
-// JWT HS256 для LiveKit. Права участника и служебные права выдаём раздельно.
-func (s *voiceService) token(identity, name string, grants map[string]any) string {
-	now := time.Now()
-	claims := map[string]any{
-		"iss": s.key, "iat": now.Unix(), "nbf": now.Add(-5 * time.Second).Unix(),
-		"exp": now.Add(2 * time.Minute).Unix(), "video": grants,
+// Токен и привилегии действуют час. Клиент продлевает токен до истечения,
+// поэтому длинная партия не теряет голос.
+const voiceTTL = 60 * 60
+
+// Привилегии RTC-сервиса AccessToken2 (коды из официального набора AgoraDynamicKey).
+const (
+	agoraJoinChannel       uint16 = 1
+	agoraPublishAudio      uint16 = 2
+	agoraPublishVideo      uint16 = 3
+	agoraPublishDataStream uint16 = 4
+)
+
+// hmacSHA256 — HMAC-SHA256 поверх байтов.
+func hmacSHA256(key, msg []byte) []byte {
+	m := hmac.New(sha256.New, key)
+	m.Write(msg)
+	return m.Sum(nil)
+}
+
+// agoraU32 — uint32 в little-endian (как в эталонном AccessToken2).
+func agoraU32(v uint32) []byte {
+	b := make([]byte, 4)
+	binary.LittleEndian.PutUint32(b, v)
+	return b
+}
+
+// agoraPut16 дописывает uint16 little-endian.
+func agoraPut16(buf *bytes.Buffer, v uint16) {
+	var b [2]byte
+	binary.LittleEndian.PutUint16(b[:], v)
+	buf.Write(b[:])
+}
+
+// agoraPutBytes дописывает длину (uint16 LE) и сами байты.
+func agoraPutBytes(buf *bytes.Buffer, b []byte) {
+	agoraPut16(buf, uint16(len(b)))
+	buf.Write(b)
+}
+
+// agoraPutString — то же для строки.
+func agoraPutString(buf *bytes.Buffer, s string) {
+	agoraPutBytes(buf, []byte(s))
+}
+
+// token строит RTC-токен AccessToken2 для участника. Формат: бинарная упаковка
+// подписываемых данных → HMAC-SHA256 → zlib → base64, с префиксом «007».
+func (s *voiceService) token(channel string, uid uint32) string {
+	issueTs := uint32(time.Now().Unix())
+	expire := uint32(voiceTTL)
+
+	// salt — случайное число из диапазона (1, 99999999), как в эталонной реализации.
+	var saltBuf [4]byte
+	rand.Read(saltBuf[:])
+	salt := binary.LittleEndian.Uint32(saltBuf[:])%99999999 + 1
+
+	signing := hmacSHA256(agoraU32(issueTs), []byte(s.cert))
+	signing = hmacSHA256(agoraU32(salt), signing)
+
+	var info bytes.Buffer
+	agoraPutString(&info, s.appID)
+	info.Write(agoraU32(issueTs))
+	info.Write(agoraU32(expire))
+	info.Write(agoraU32(salt))
+	agoraPut16(&info, 1) // один сервис
+	// RTC-сервис: тип, привилегии (по возрастанию кода), канал и uid.
+	agoraPut16(&info, 1) // тип RTC
+	agoraPut16(&info, 4) // четыре привилегии
+	for _, k := range []uint16{agoraJoinChannel, agoraPublishAudio, agoraPublishVideo, agoraPublishDataStream} {
+		agoraPut16(&info, k)
+		info.Write(agoraU32(expire))
 	}
-	if identity != "" {
-		claims["sub"], claims["name"] = identity, name
-	}
-	body, _ := json.Marshal(claims)
-	encode := base64.RawURLEncoding.EncodeToString
-	data := encode([]byte(`{"alg":"HS256","typ":"JWT"}`)) + "." + encode(body)
-	mac := hmac.New(sha256.New, []byte(s.secret))
-	mac.Write([]byte(data))
-	return data + "." + encode(mac.Sum(nil))
+	agoraPutString(&info, channel)
+	agoraPutString(&info, strconv.FormatUint(uint64(uid), 10))
+
+	signature := hmacSHA256(signing, info.Bytes())
+
+	var content bytes.Buffer
+	agoraPutBytes(&content, signature)
+	content.Write(info.Bytes())
+
+	var deflated bytes.Buffer
+	zw := zlib.NewWriter(&deflated)
+	zw.Write(content.Bytes())
+	zw.Close()
+
+	return "007" + base64.StdEncoding.EncodeToString(deflated.Bytes())
 }
 
 func (a *app) teamVoice(w http.ResponseWriter, r *http.Request) {
@@ -72,47 +148,27 @@ func (a *app) teamVoice(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "Голосовой чат недоступен")
 		return
 	}
-	id, member, name := g.ID, m.ID, m.Name
+	id, member := g.ID, m.ID
+	members := map[string]string{}
+	for _, mm := range g.Members {
+		if !mm.Removed {
+			members[strconv.Itoa(mm.ID)] = mm.Name
+		}
+	}
 	a.team.mu.Unlock()
 	if a.voice == nil {
 		writeJSON(w, http.StatusOK, map[string]bool{"enabled": false})
 		return
 	}
-	token := a.voice.token(strconv.Itoa(member), name, map[string]any{
-		"room": voiceRoom(id), "roomJoin": true, "canSubscribe": true,
-		"canPublish": true, "canPublishSources": []string{"microphone"}, "canPublishData": false,
+	// Участник получает uid, равный его номеру в партии — тот же, что data-voice-id
+	// на карточке игрока, поэтому подсветка говорящего сходится без пересчёта.
+	channel := voiceRoom(id)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"enabled": true,
+		"app_id":  a.voice.appID,
+		"channel": channel,
+		"uid":     member,
+		"members": members,
+		"token":   a.voice.token(channel, uint32(member)),
 	})
-	writeJSON(w, http.StatusOK, map[string]any{"enabled": true, "url": a.voice.url, "token": token})
-}
-
-// Вызов RoomService выполняется вне блокировки игры. Нулевой номер означает финал партии.
-func (s *voiceService) disconnect(id string, member int) {
-	room := voiceRoom(id)
-	body := map[string]string{"room": room}
-	grants := map[string]any{"roomCreate": true}
-	method := "DeleteRoom"
-	if member != 0 {
-		method = "RemoveParticipant"
-		body["identity"] = strconv.Itoa(member)
-		grants = map[string]any{"roomAdmin": true, "room": room}
-	}
-	payload, _ := json.Marshal(body)
-	endpoint := "https://" + strings.TrimPrefix(s.url, "wss://") + "/twirp/livekit.RoomService/" + method
-	req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(payload))
-	if err != nil {
-		log.Printf("LiveKit %s: некорректный адрес", method)
-		return
-	}
-	req.Header.Set("Authorization", "Bearer "+s.token("", "", grants))
-	req.Header.Set("Content-Type", "application/json")
-	client := http.Client{Timeout: 5 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		log.Printf("LiveKit %s: %v", method, err)
-		return
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNotFound {
-		log.Printf("LiveKit %s: %s", method, resp.Status)
-	}
 }

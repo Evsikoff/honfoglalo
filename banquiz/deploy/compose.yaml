@@ -26,9 +26,8 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_PROXY_URL: ${GEMINI_PROXY_URL:-}
       GEMINI_BASE_URL: ${GEMINI_BASE_URL:-}
-      LIVEKIT_URL: wss://${VOICE_DOMAIN:?Set VOICE_DOMAIN}
-      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?Run bash install.sh init}
-      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?Run bash install.sh init}
+      AGORA_APP_ID: ${AGORA_APP_ID:-}
+      AGORA_APP_CERTIFICATE: ${AGORA_APP_CERTIFICATE:-}
     volumes:
       - type: bind
         source: ../../assets/courses
@@ -38,25 +37,6 @@ services:
           create_host_path: false
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8790/"]
-      interval: 15s
-      timeout: 5s
-      retries: 4
-
-  livekit:
-    <<: *service
-    image: livekit/livekit-server:v1.14.1@sha256:d5156d09b1053fd51a11d4cb568031185813044ea6a93a19363705fa270b1b3c
-    command: ["--config", "/etc/livekit.yaml"]
-    environment:
-      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:?Missing API key}: ${LIVEKIT_API_SECRET:?Missing API secret}"
-      LIVEKIT_TURN_DOMAIN: ${TURN_DOMAIN:?Set TURN_DOMAIN}
-      NODE_IP: ${PUBLIC_IPV4:?Set PUBLIC_IPV4}
-    volumes:
-      - ./livekit.yaml:/etc/livekit.yaml:ro
-    ulimits:
-      nofile: 65536
-    stop_grace_period: 1m
-    healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:7880/"]
       interval: 15s
       timeout: 5s
       retries: 4
@@ -79,8 +59,6 @@ services:
       - --ping=true
     environment:
       GAME_DOMAIN: ${GAME_DOMAIN:?Set GAME_DOMAIN}
-      VOICE_DOMAIN: ${VOICE_DOMAIN:?Set VOICE_DOMAIN}
-      TURN_DOMAIN: ${TURN_DOMAIN:?Set TURN_DOMAIN}
     volumes:
       - ./routes.yaml:/etc/traefik/routes.yaml:ro
       - certificates:/acme

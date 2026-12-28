@@ -6,16 +6,11 @@ umask 077
 case "${1:-}" in
   init)
     if [[ -e .env || -L .env ]]; then
-      echo "Файл .env уже существует. Ключи оставлены без изменений." >&2
+      echo "Файл .env уже существует. Значения оставлены без изменений." >&2
       exit 1
     fi
-    key=$(openssl rand -hex 12)
-    secret=$(openssl rand -hex 32)
     set -C
-    {
-      sed '/^LIVEKIT_API_\(KEY\|SECRET\)=/d' .env.example
-      printf 'LIVEKIT_API_KEY=API%s\nLIVEKIT_API_SECRET=%s\n' "$key" "$secret"
-    } > .env
+    cp .env.example .env
     echo "Заполните .env и выполните bash install.sh up"
     ;;
   up|check)

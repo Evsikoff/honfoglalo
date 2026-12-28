@@ -226,13 +226,8 @@ func (a *app) teamAct(w http.ResponseWriter, r *http.Request) {
 		writeTeamError(w, "team act", err)
 		return
 	}
-	if a.voice != nil {
-		if in.Type == "remove" {
-			go a.voice.disconnect(v.ID, in.Member)
-		} else if v.Phase == phaseFinished && in.Type == "next" {
-			go a.voice.disconnect(v.ID, 0)
-		}
-	}
+	// Канал Agora не нужно удалять на сервере: он исчезает сам, когда участники
+	// выходят. Клиент покидает канал, когда игрок удалён или партия завершена.
 	writeJSON(w, http.StatusOK, v)
 }
 

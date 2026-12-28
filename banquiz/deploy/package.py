@@ -17,7 +17,7 @@ def files():
     yield ROOT / "LICENSE"
     yield ROOT / "banquiz/README.md"
     for name in (".env.example", ".gitignore", ".gitattributes", "Dockerfile",
-                 "Dockerfile.dockerignore", "compose.yaml", "livekit.yaml", "routes.yaml",
+                 "Dockerfile.dockerignore", "compose.yaml", "routes.yaml",
                  "install.sh", "check.py", "package.py", "README.md"):
         yield DEPLOY / name
     for path in (ROOT / "banquiz").glob("*.go"):

@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bytes"
+	"compress/zlib"
 	"crypto/hmac"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/json"
+	"encoding/binary"
+	"io"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -31,7 +34,7 @@ func TestTeamVoice(t *testing.T) {
 	if request("device-captain", 200)["enabled"] != false {
 		t.Fatal("чат без ключей")
 	}
-	a.voice = &voiceService{"wss://test.livekit.cloud", "public", "test-secret"}
+	a.voice = &voiceService{"0123456789abcdef0123456789abcdef", "fedcba9876543210fedcba9876543210"}
 	request("device-stranger", 403)
 	request("noplay-device-1", 403)
 	for _, phase := range []string{phaseGather, phaseCalibration, phaseResult, phaseTask} {
@@ -40,32 +43,28 @@ func TestTeamVoice(t *testing.T) {
 			g.Round = 2
 		}
 		out := request("device-guest", 200)
-		if out["enabled"] != true || out["url"] != a.voice.url {
+		if out["enabled"] != true || out["app_id"] != a.voice.appID {
 			t.Fatal("нет параметров подключения")
 		}
-		token := out["token"].(string)
-		parts := strings.Split(token, ".")
-		if len(parts) != 3 {
-			t.Fatal("формат токена")
+		if out["channel"] != voiceRoom(g.ID) || out["uid"] != float64(m.ID) {
+			t.Fatal("неверный канал или uid")
 		}
-		mac := hmac.New(sha256.New, []byte(a.voice.secret))
-		mac.Write([]byte(parts[0] + "." + parts[1]))
-		if parts[2] != base64.RawURLEncoding.EncodeToString(mac.Sum(nil)) {
-			t.Fatal("подпись")
+		names := out["members"].(map[string]any)
+		if names[strconv.Itoa(m.ID)] != m.Name {
+			t.Fatal("нет имени участника")
 		}
-		data, err := base64.RawURLEncoding.DecodeString(parts[1])
-		var claims map[string]any
-		if err != nil || json.Unmarshal(data, &claims) != nil || strings.Contains(string(data), g.ID) {
-			t.Fatal("некорректный JWT или раскрыта секретная ссылка")
+		claims := parseAgoraToken(t, out["token"].(string))
+		if claims.appID != a.voice.appID || claims.channel != voiceRoom(g.ID) || claims.uid != strconv.Itoa(m.ID) {
+			t.Fatal("неверные данные токена")
 		}
-		grant := claims["video"].(map[string]any)
-		sources := grant["canPublishSources"].([]any)
-		if claims["sub"] != "2" || claims["name"] != m.Name || claims["iss"] != a.voice.key ||
-			claims["exp"].(float64) > float64(time.Now().Add(2*time.Minute).Unix()) ||
-			grant["room"] != voiceRoom(g.ID) || grant["roomJoin"] != true || grant["canPublishData"] != false ||
-			grant["roomAdmin"] != nil || grant["roomCreate"] != nil || grant["canSubscribe"] != true ||
-			grant["canPublish"] != true || len(sources) != 1 || sources[0] != "microphone" {
-			t.Fatal("неверные права участника")
+		if claims.expire != voiceTTL {
+			t.Fatal("неверный срок токена")
+		}
+		if int64(claims.issueTs) > time.Now().Unix()+2 || int64(claims.issueTs) < time.Now().Unix()-60 {
+			t.Fatal("некорректное время выпуска токена")
+		}
+		if !claims.signatureOK(a.voice.cert) {
+			t.Fatal("подпись токена не сходится")
 		}
 	}
 	m.Removed = true
@@ -73,3 +72,89 @@ func TestTeamVoice(t *testing.T) {
 	g.Phase = phaseFinished
 	request("device-captain", 403)
 }
+
+// agoraClaims — распакованные данные токена AccessToken2.
+type agoraClaims struct {
+	appID, channel, uid string
+	issueTs             uint32
+	expire              uint32
+	salt                uint32
+	signature           []byte
+	signingInfo         []byte
+}
+
+func (c agoraClaims) signatureOK(cert string) bool {
+	signing := hmacSHA256(agoraU32(c.issueTs), []byte(cert))
+	signing = hmacSHA256(agoraU32(c.salt), signing)
+	return hmac.Equal(c.signature, hmacSHA256(signing, c.signingInfo))
+}
+
+// parseAgoraToken разбирает токен «007» и сверяет его структуру.
+func parseAgoraToken(t *testing.T, token string) agoraClaims {
+	t.Helper()
+	if !strings.HasPrefix(token, "007") {
+		t.Fatal("токен должен начинаться с 007")
+	}
+	raw, err := base64.StdEncoding.DecodeString(token[3:])
+	if err != nil {
+		t.Fatalf("токен не base64: %v", err)
+	}
+	zr, err := zlib.NewReader(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatalf("токен не zlib: %v", err)
+	}
+	content, err := io.ReadAll(zr)
+	if err != nil {
+		t.Fatalf("распаковка токена: %v", err)
+	}
+	r := &tokenReader{content}
+	var c agoraClaims
+	c.signature = r.bytes()
+	c.signingInfo = r.rest()
+	r = &tokenReader{c.signingInfo}
+	c.appID = r.string()
+	c.issueTs = r.u32()
+	c.expire = r.u32()
+	c.salt = r.u32()
+	if r.u16() != 1 {
+		t.Fatal("ожидался один сервис")
+	}
+	if r.u16() != 1 {
+		t.Fatal("ожидался RTC-сервис")
+	}
+	if n := r.u16(); n != 4 {
+		t.Fatal("ожидалось четыре привилегии")
+	}
+	for i := 0; i < 4; i++ {
+		r.u16() // код привилегии
+		r.u32() // срок
+	}
+	c.channel = r.string()
+	c.uid = r.string()
+	return c
+}
+
+type tokenReader struct{ b []byte }
+
+func (r *tokenReader) u16() uint16 {
+	v := binary.LittleEndian.Uint16(r.b[:2])
+	r.b = r.b[2:]
+	return v
+}
+
+func (r *tokenReader) u32() uint32 {
+	v := binary.LittleEndian.Uint32(r.b[:4])
+	r.b = r.b[4:]
+	return v
+}
+
+func (r *tokenReader) bytes() []byte {
+	n := int(r.u16())
+	v := r.b[:n]
+	r.b = r.b[n:]
+	return v
+}
+
+func (r *tokenReader) string() string { return string(r.bytes()) }
+
+func (r *tokenReader) rest() []byte { return r.b }
